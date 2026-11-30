@@ -743,7 +743,10 @@ a.btn { text-decoration: none; }
 .ld-apk { padding: 0 14px; border-radius: 999px; background: var(--ld-hero-chip); text-decoration: none; }
 .ld-ios { font-weight: 500; color: var(--ld-hero-ink2); }
 .ld-apk svg, .ld-ios svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.ld-apk.hidden, .ld-ios.hidden, .ld-get.hidden { display: none; }
+.ld-apk.hidden, .ld-ios.hidden, .ld-get.hidden, .ld-android.hidden { display: none; }
+.ld-android { display: flex; flex-direction: column; gap: 8px; }
+.ld-android small { color: var(--ld-hero-ink2); font: 500 13px var(--font-body); line-height: 1.4; }
+.ld-android .ld-steps { display: flex; flex-wrap: wrap; gap: 10px; }
 .ld-phones { position: relative; width: 410px; height: 540px; margin: 0 auto; }
 .ld-phone { position: absolute; box-sizing: border-box; }
 .ld-phone.back { left: 0; top: 70px; width: 220px; height: 460px; border-radius: 34px; background: var(--ld-frame-2); padding: 9px; transform: rotate(-5deg); }
@@ -903,7 +906,13 @@ a.btn { text-decoration: none; }
           </div>
           <button type="button" class="ld-guest" id="btnLdGuest" data-i18n="Try it first, no account needed">Try it first, no account needed</button>
           <div class="ld-get hidden" id="ldGet">
-            <a class="ld-apk hidden" id="ldApk" href="/yosh.apk" download="Yosh.apk"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg><span data-i18n="Download for Android">Download for Android</span></a>
+            <div class="ld-android hidden" id="ldAndroid">
+              <small data-i18n="On Android, use the same Google account for both steps:">On Android, use the same Google account for both steps:</small>
+              <div class="ld-steps">
+                <a class="ld-apk" id="ldGroup" href="https://groups.google.com/g/yosh-testers" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 19v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1M9 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6M19 8v6M22 11h-6"/></svg><span data-i18n="1. Join the testers group">1. Join the testers group</span></a>
+                <a class="ld-apk" id="ldPlay" href="https://play.google.com/apps/testing/app.yosh.coach" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg><span data-i18n="2. Get it on Google Play">2. Get it on Google Play</span></a>
+              </div>
+            </div>
             <span class="ld-ios hidden" id="ldIos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M8 7l4-4 4 4M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg><span data-i18n="On iPhone: tap Share, then Add to Home Screen">On iPhone: tap Share, then Add to Home Screen</span></span>
           </div>
         </div>
@@ -1265,7 +1274,7 @@ $('#btnLdSignIn').onclick = () => openAuth(false);
     || document.referrer.startsWith('android-app://') || /[?&]source=android\b/.test(location.search);
   if (installed) return;
   const ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
-  $(ios ? '#ldIos' : '#ldApk').classList.remove('hidden');
+  $(ios ? '#ldIos' : '#ldAndroid').classList.remove('hidden');
   $('#ldGet').classList.remove('hidden');
 })();
 $('#btnAuthBack').onclick = () => { if (authFromLanding) history.back(); else backToLanding(); };
