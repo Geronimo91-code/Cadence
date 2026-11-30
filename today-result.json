@@ -7,20 +7,21 @@
     "DIV:32",
     "card:104",
     "card todaycard:111",
+    "card todaycard nextup:75",
     "card todaycard:116",
     "card todaycard:72",
     "card sage todaycard:106"
   ],
   "tabsDiag": [
     {
-      "at": "2026-11-30T07:50:28.895Z",
+      "at": "2026-11-30T14:56:37.289Z",
       "step": "today",
       "errors": [],
       "console": [],
       "failure": "\u001b[31mTimed out 5000ms waiting for \u001b[39m\u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nLocator: locator('#topTitle')\nExpected string: \u001b[32m\"Today\"\u001b[39m\nReceived string: \u001b[31m\"Monday 30 November\"\u001b[39m\nCall log:\n  \u001b[2m- expect.toHaveText with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for locator('#topTitle')\u001b[22m\n\u001b[2m  -   locator resolved to <h2 id=\"topTitle\" class=\"top-date\" data-i18n=\"Today\">Monday 30 November</h2>\u001b[22m\n\u001b[2m  -   unexpected value \"Monday 30 November\"\u001b[22m\n\u001b[2m  -   locator resolved to <h2 id=\"topTitle\" class=\"top-date\" data-i18n=\"Today\""
     },
     {
-      "at": "2026-11-30T07:50:39.306Z",
+      "at": "2026-11-30T14:56:46.881Z",
       "step": "today",
       "errors": [],
       "console": [],
@@ -28,7 +29,7 @@
     }
   ],
   "rulesStatus": {
-    "at": "2026-11-30T07:50:34.282Z",
+    "at": "2026-11-30T14:56:41.652Z",
     "rules": "unchanged",
     "codesAdded": 0,
     "error": null
