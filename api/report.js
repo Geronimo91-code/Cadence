@@ -7,12 +7,15 @@
 // POST { action: 'stats' }               → usage overview and per-user table (admins only)
 import { requireUser, db, checkLimit, getAdmin, weekId } from './_lib.js';
 import { syncRules } from './_sync.js';
+import mcpHandler from './_mcp.js';
 import { garminConnect, garminSync, garminDisconnect, garminStatus, garminPairStart, garminPairFinish, garminPushPlan, garminSetPush, garminActivity } from './_garmin.js';
 
 const ADMINS = (process.env.ADMIN_EMAILS || 'melihgeron@gmail.com').toLowerCase().split(',').map((s) => s.trim()).filter(Boolean);
 const clip = (v, n) => (v == null ? '' : String(v).slice(0, n));
 
 export default async function handler(req, res) {
+  // Personal MCP server for Claude, reached via the /mcp/<secret> rewrite (see _mcp.js)
+  if (req.query && req.query.mcp) return mcpHandler(req, res);
   if (req.method !== 'POST') return res.status(405).json({ error: 'POST only' });
   // Garmin login notebook: no Yosh sign-in there, the single-use pairing code ties it to the account
   if ((req.body || {}).action === 'garmin-pair') {

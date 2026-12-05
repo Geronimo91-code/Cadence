@@ -1,0 +1,208 @@
+// Personal MCP server: lets Claude (claude.ai custom connector, chats and scheduled tasks) read the owner's
+// Yosh data — Garmin wellness, training logs, the week plan, weight and nutrition — and log a weigh-in.
+// Reached through the rewrite /mcp/<MCP_SECRET> → /api/report?mcp=1&key=<secret> (Hobby plan: 12-function cap,
+// so this rides inside report.js instead of being its own function).
+// Stateless Streamable HTTP: every POST carries one JSON-RPC message (or a batch) and gets a JSON answer.
+// Only the owner's data is ever served: the uid comes from MCP_UID, or else from the one account that has the
+// personal Garmin link (garminAuth/{uid} — admin-only, so that is the owner).
+import crypto from 'node:crypto';
+import { db, weekId, weekIdOffset, DAY_NAMES } from './_lib.js';
+import { garminSync } from './_garmin.js';
+
+const TZ = 'Europe/Brussels';
+const VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
+
+let ownerUid = process.env.MCP_UID || null;
+async function owner() {
+  if (!ownerUid) {
+    const q = await db().collection('garminAuth').limit(2).get();
+    if (q.size !== 1) throw new Error('Set MCP_UID in Vercel: could not tell whose data to serve.');
+    ownerUid = q.docs[0].id;
+  }
+  return ownerUid;
+}
+
+const today = () => new Date().toLocaleDateString('sv-SE', { timeZone: TZ });
+const daysAgo = (n) => { const d = new Date(today() + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - n); return d.toISOString().slice(0, 10); };
+const clampInt = (v, lo, hi, def) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : def; };
+const pick = (o, keys) => Object.fromEntries(keys.filter((k) => o[k] !== undefined && o[k] !== null && o[k] !== '').map((k) => [k, o[k]]));
+
+function safeEqual(a, b) {
+  const x = Buffer.from(String(a || '')), y = Buffer.from(String(b || ''));
+  return x.length === y.length && crypto.timingSafeEqual(x, y);
+}
+
+// ---------------- tools ----------------
+const TOOLS = [
+  {
+    name: 'garmin_daily',
+    description: "Melih's Garmin watch data per day, newest first: sleep hours and score, overnight HRV and HRV status, resting HR, Body Battery high, average stress, Garmin training readiness (score, level, note, factors), recovery time left (minutes) and steps. Synced into Yosh every morning around 07:00 Brussels time. Use for 'how did I sleep', recovery, whether to train hard today.",
+    inputSchema: { type: 'object', properties: { days: { type: 'integer', minimum: 1, maximum: 60, description: 'How many most recent days (default 7).' } } },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: 'training_log',
+    description: "Sessions Melih logged in Yosh (and activities pulled from Garmin), newest first: date, title, type, status (done/skipped), duration, session RPE, how he felt before, Garmin avg HR / training effect, and exercises with sets when logged.",
+    inputSchema: { type: 'object', properties: { days: { type: 'integer', minimum: 1, maximum: 90, description: 'Look back this many days (default 14).' } } },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: 'week_plan',
+    description: "Melih's Yosh training plan for a week: each session's day, title, type, duration, purpose and exercises (sets, reps, load). Fixed sessions are team practices or matches.",
+    inputSchema: { type: 'object', properties: { week: { type: 'string', enum: ['this', 'next', 'last'], description: "Which week (default 'this')." } } },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: 'weight_history',
+    description: 'Body-weight entries Melih logged in Yosh (kg, timestamp), oldest first, plus the change over the window.',
+    inputSchema: { type: 'object', properties: { days: { type: 'integer', minimum: 7, maximum: 365, description: 'Look back this many days (default 60).' } } },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: 'nutrition',
+    description: 'Meals Melih logged in Yosh per day, newest first, with daily totals (kcal, protein, carbs, fat).',
+    inputSchema: { type: 'object', properties: { days: { type: 'integer', minimum: 1, maximum: 30, description: 'How many most recent logged days (default 7).' } } },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: 'profile',
+    description: "Melih's Yosh profile: goals, sports, availability, competition date, body stats and settings the plan is built from.",
+    inputSchema: { type: 'object', properties: {} },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: 'log_weight',
+    description: 'Save a weigh-in to Yosh (shows in its Log tab and weight chart). Only call when Melih states his weight.',
+    inputSchema: { type: 'object', properties: { kg: { type: 'number', minimum: 35, maximum: 200, description: 'Body weight in kg.' } }, required: ['kg'] },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+  },
+  {
+    name: 'sync_garmin',
+    description: "Pull the latest data from Garmin into Yosh now (last 2 days). Use only when garmin_daily shows today's night is missing.",
+    inputSchema: { type: 'object', properties: {} },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+  },
+];
+
+const RUN = {
+  async garmin_daily(uid, a) {
+    const n = clampInt(a.days, 1, 60, 7);
+    const q = await db().collection(`users/${uid}/garmin`).orderBy('date', 'desc').limit(n).get();
+    const days = q.docs.map((d) => { const { syncedAt, ...rest } = d.data(); return rest; });
+    return { today: today(), days, note: days.length && days[0].date !== today() ? `Newest day on file is ${days[0].date}; today's night may not be synced yet.` : undefined };
+  },
+  async training_log(uid, a) {
+    const n = clampInt(a.days, 1, 90, 14);
+    const since = new Date(daysAgo(n) + 'T00:00:00Z').toISOString();
+    const q = await db().collection(`users/${uid}/logs`).orderBy('loggedAt', 'desc').limit(200).get();
+    const sessions = q.docs.map((d) => d.data()).filter((l) => (l.loggedAt || '') >= since).map((l) => {
+      const g = l.garmin || {};
+      const out = pick(l, ['title', 'type', 'status', 'durationMin', 'sessionRpe', 'readiness', 'notes', 'note', 'source', 'weekId']);
+      out.date = String(l.loggedAt || '').slice(0, 10);
+      if (Number.isInteger(l.day)) out.day = DAY_NAMES[l.day];
+      const gs = pick(g, ['typeKey', 'avgHr', 'maxHr', 'durationS', 'distanceM', 'calories', 'aerobicTE', 'anaerobicTE', 'load']);
+      if (Object.keys(gs).length) out.garmin = gs;
+      if (Array.isArray(l.exercises) && l.exercises.length) {
+        out.exercises = l.exercises.slice(0, 20).map((e) => pick(e, ['name', 'sets', 'reps', 'load', 'done', 'kg', 'setsDone', 'rpe']));
+      } else if (Array.isArray(l.sets) && l.sets.length) out.sets = l.sets.slice(0, 40);
+      return out;
+    });
+    return { since: since.slice(0, 10), count: sessions.length, sessions };
+  },
+  async week_plan(uid, a) {
+    const base = weekId(new Date(today() + 'T12:00:00'));
+    const id = a.week === 'next' ? weekIdOffset(base, 1) : a.week === 'last' ? weekIdOffset(base, -1) : base;
+    const snap = await db().doc(`users/${uid}/plans/${id}`).get();
+    if (!snap.exists) return { weekId: id, sessions: [], note: 'No plan generated for this week yet.' };
+    const p = snap.data();
+    const sessions = (p.sessions || []).map((s) => {
+      const out = pick(s, ['title', 'type', 'durationMin', 'intent', 'fixed', 'time', 'slot']);
+      out.day = DAY_NAMES[s.day] || s.day;
+      if (s.eased) out.eased = s.eased.reason || true;
+      if (Array.isArray(s.exercises)) out.exercises = s.exercises.slice(0, 20).map((e) => pick(e, ['name', 'sets', 'reps', 'load', 'restSec', 'cues']));
+      return out;
+    });
+    return { weekId: id, focus: p.focus || p.theme || p.summary || undefined, sessions };
+  },
+  async weight_history(uid, a) {
+    const n = clampInt(a.days, 7, 365, 60);
+    const since = new Date(daysAgo(n) + 'T00:00:00Z').toISOString();
+    const q = await db().collection(`users/${uid}/weights`).where('at', '>=', since).orderBy('at').limit(400).get();
+    const entries = q.docs.map((d) => ({ kg: d.data().kg, at: d.data().at }));
+    const change = entries.length >= 2 ? Math.round((entries[entries.length - 1].kg - entries[0].kg) * 10) / 10 : null;
+    return { since: since.slice(0, 10), entries, changeKg: change };
+  },
+  async nutrition(uid, a) {
+    const n = clampInt(a.days, 1, 30, 7);
+    const q = await db().collection(`users/${uid}/nutrition`).orderBy('date', 'desc').limit(n).get();
+    const days = q.docs.map((d) => {
+      const x = d.data(); const meals = Array.isArray(x.meals) ? x.meals : [];
+      const sum = (k) => Math.round(meals.reduce((t, m) => t + (Number(m[k]) || 0), 0));
+      return { date: x.date || d.id, totals: { kcal: sum('kcal'), protein: sum('protein'), carbs: sum('carbs'), fat: sum('fat') }, meals: meals.slice(0, 15).map((m) => pick(m, ['name', 'kcal', 'protein', 'carbs', 'fat', 'at', 'time'])) };
+    });
+    return { days };
+  },
+  async profile(uid) {
+    const u = (await db().doc(`users/${uid}`).get()).data() || {};
+    const p = { ...(u.profile || {}) };
+    for (const k of ['email', 'photoURL', 'fcmToken', 'push', 'subscription', 'pushSubscription']) delete p[k];
+    return { profile: p };
+  },
+  async log_weight(uid, a) {
+    const kg = Math.round(Number(a.kg) * 10) / 10;
+    if (!Number.isFinite(kg) || kg < 35 || kg > 200) throw Object.assign(new Error('kg must be a number between 35 and 200'), { input: true });
+    const at = new Date().toISOString();
+    await db().collection(`users/${uid}/weights`).add({ kg, at, source: 'claude' });
+    return { saved: true, kg, at };
+  },
+  async sync_garmin(uid) {
+    const r = await garminSync(uid, { force: true, days: 2 });
+    if (r.connected === false) return { ok: false, error: 'Garmin is not connected in Yosh.' };
+    return { ok: !r.error, activities: r.activities ?? null, days: r.days ?? null, error: r.error || undefined };
+  },
+};
+
+// ---------------- JSON-RPC ----------------
+const ok = (id, result) => ({ jsonrpc: '2.0', id, result });
+const fail = (id, code, message) => ({ jsonrpc: '2.0', id: id ?? null, error: { code, message } });
+
+async function answer(msg) {
+  if (!msg || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') return fail(msg && msg.id, -32600, 'Invalid request');
+  const { id, method, params = {} } = msg;
+  const isNote = id === undefined || id === null;
+  if (method.startsWith('notifications/')) return null;
+  if (method === 'initialize') {
+    const v = VERSIONS.includes(params.protocolVersion) ? params.protocolVersion : VERSIONS[0];
+    return ok(id, { protocolVersion: v, capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'yosh', title: 'Yosh', version: '1.0.0' }, instructions: "Melih's personal training data from Yosh: Garmin sleep/HRV/readiness, logged sessions, the week plan, weight and meals. All times are Europe/Brussels." });
+  }
+  if (method === 'ping') return ok(id, {});
+  if (method === 'tools/list') return ok(id, { tools: TOOLS });
+  if (method === 'tools/call') {
+    const fn = RUN[params.name];
+    if (!fn) return fail(id, -32602, `Unknown tool: ${params.name}`);
+    try {
+      const data = await fn(await owner(), params.arguments || {});
+      return ok(id, { content: [{ type: 'text', text: JSON.stringify(data) }], structuredContent: data });
+    } catch (e) {
+      console.error('mcp tool failed', params.name, e.message);
+      return ok(id, { isError: true, content: [{ type: 'text', text: (e.input ? '' : 'Yosh could not answer: ') + String(e.message || e).slice(0, 300) }] });
+    }
+  }
+  return isNote ? null : fail(id, -32601, `Method not found: ${method}`);
+}
+
+export default async function mcpHandler(req, res) {
+  const secret = process.env.MCP_SECRET;
+  if (!secret || secret.length < 24) return res.status(503).json({ error: 'MCP_SECRET is not set (at least 24 characters) in Vercel' });
+  if (!safeEqual(req.query.key, secret)) return res.status(404).json({ error: 'Not found' });
+  if (req.method === 'GET' || req.method === 'DELETE') { res.setHeader('Allow', 'POST'); return res.status(405).end(); }
+  if (req.method !== 'POST') return res.status(405).json({ error: 'POST only' });
+
+  let body = req.body;
+  if (typeof body === 'string') { try { body = JSON.parse(body); } catch (_) { return res.status(400).json(fail(null, -32700, 'Parse error')); } }
+  const batch = Array.isArray(body);
+  const replies = (await Promise.all((batch ? body : [body]).map(answer))).filter(Boolean);
+  if (!replies.length) return res.status(202).end();
+  res.setHeader('Content-Type', 'application/json');
+  return res.status(200).send(JSON.stringify(batch ? replies : replies[0]));
+}

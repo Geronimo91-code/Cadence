@@ -50,6 +50,10 @@
   },
   "rewrites": [
     {
+      "source": "/mcp/:key",
+      "destination": "/api/report?mcp=1&key=:key"
+    },
+    {
       "source": "/__/auth/:path*",
       "destination": "https://cadence-7f9d0.firebaseapp.com/__/auth/:path*"
     },
