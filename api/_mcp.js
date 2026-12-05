@@ -191,10 +191,15 @@ async function answer(msg) {
   return isNote ? null : fail(id, -32601, `Method not found: ${method}`);
 }
 
+// The owner's URL key, stored only as a SHA-256 hash (the repo is public; the key itself is 192 random bits).
+// MCP_SECRET in Vercel, if set, replaces it.
+const KEY_SHA256 = 'c1f3e81c934d098a1ffe2a08f0ba1c1e78648e6f338cb71e4b6cff34abdce151';
+const sha256 = (s) => crypto.createHash('sha256').update(String(s || '')).digest('hex');
+
 export default async function mcpHandler(req, res) {
   const secret = process.env.MCP_SECRET;
-  if (!secret || secret.length < 24) return res.status(503).json({ error: 'MCP_SECRET is not set (at least 24 characters) in Vercel' });
-  if (!safeEqual(req.query.key, secret)) return res.status(404).json({ error: 'Not found' });
+  const okKey = secret && secret.length >= 24 ? safeEqual(req.query.key, secret) : safeEqual(sha256(req.query.key), KEY_SHA256);
+  if (!okKey) return res.status(404).json({ error: 'Not found' });
   if (req.method === 'GET' || req.method === 'DELETE') { res.setHeader('Allow', 'POST'); return res.status(405).end(); }
   if (req.method !== 'POST') return res.status(405).json({ error: 'POST only' });
 
