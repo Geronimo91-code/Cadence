@@ -7,7 +7,7 @@
 // personal Garmin link (garminAuth/{uid} — admin-only, so that is the owner).
 import crypto from 'node:crypto';
 import { db, weekId, weekIdOffset, DAY_NAMES } from './_lib.js';
-import { garminSync } from './_garmin.js';
+import { garminSync, garminActivity } from './_garmin.js';
 
 const TZ = 'Europe/Brussels';
 const VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
@@ -30,6 +30,59 @@ const pick = (o, keys) => Object.fromEntries(keys.filter((k) => o[k] !== undefin
 function safeEqual(a, b) {
   const x = Buffer.from(String(a || '')), y = Buffer.from(String(b || ''));
   return x.length === y.length && crypto.timingSafeEqual(x, y);
+}
+
+// One activity, shaped for coaching: summary, zones, laps, segments (split at recording pauses) and 5-min blocks.
+export function activityReport(d, withSeries = false) {
+  const r1 = (v) => (Number.isFinite(v) ? Math.round(v * 10) / 10 : null);
+  const s = d.series || { t: [], hr: [] };
+  const t = s.t || [], hr = s.hr || [];
+  const z4 = (d.zones || []).find((z) => z.zone === 4)?.from ?? null;
+  const gaps = []; for (let i = 1; i < t.length; i++) gaps.push(t[i] - t[i - 1]);
+  const med = gaps.length ? [...gaps].sort((x, y) => x - y)[Math.floor(gaps.length / 2)] : 0;
+  const gapMax = Math.max(120, med * 4);
+  const t0 = d.start ? new Date(String(d.start).replace(' ', 'T') + 'Z') : null;
+  const clock = (sec) => (t0 && !isNaN(t0) ? new Date(t0.getTime() + sec * 1000).toISOString().slice(11, 16) : null);
+  const stats = (from, to) => {
+    let sum = 0, w = 0, max = null, hi = 0;
+    for (let i = from; i <= to; i++) {
+      const v = hr[i]; if (v == null) continue;
+      const dt = i < to ? Math.min(t[i + 1] - t[i], gapMax) : Math.min(med || 0, gapMax);
+      sum += v * dt; w += dt; max = max == null ? v : Math.max(max, v);
+      if (z4 != null && v >= z4) hi += dt;
+    }
+    return { avgHr: w ? Math.round(sum / w) : null, maxHr: max, z4PlusMin: z4 != null ? r1(hi / 60) : undefined };
+  };
+  const segments = [];
+  let a = 0;
+  for (let i = 1; i <= t.length; i++) {
+    if (i === t.length || t[i] - t[i - 1] > gapMax) {
+      if (i - 1 > a) segments.push({ n: segments.length + 1, start: clock(t[a]), min: r1((t[i - 1] - t[a]) / 60), ...stats(a, i - 1), pauseAfterMin: i < t.length ? r1((t[i] - t[i - 1]) / 60) : undefined });
+      a = i;
+    }
+  }
+  const blocks = [];
+  if (t.length) {
+    const byBlock = new Map();
+    t.forEach((sec, i) => { const b = Math.floor((sec - t[0]) / 300); if (!byBlock.has(b)) byBlock.set(b, [i, i]); byBlock.get(b)[1] = i; });
+    for (const [b, [from, to]] of byBlock) if (to > from) blocks.push({ start: clock(t[0] + b * 300) ?? `+${b * 5}min`, ...stats(from, to) });
+  }
+  const zones = (d.zones || []).map((z) => ({ zone: z.zone, fromBpm: z.from, min: r1((z.secs || 0) / 60) }));
+  const out = {
+    found: true, id: d.id, name: d.name, typeKey: d.typeKey, start: d.start,
+    durationMin: r1((d.durationS || 0) / 60), movingMin: d.movingS ? r1(d.movingS / 60) : null,
+    avgHr: d.avgHr, maxHr: d.maxHr, minHr: d.minHr, recoveryHr: d.recoveryHr,
+    aerobicTE: d.aerobicTE, anaerobicTE: d.anaerobicTE, teLabel: d.teLabel, load: d.load, intensityMin: d.intensityMin,
+    calories: d.calories, sweatMl: d.sweatMl, bodyBatteryDelta: d.bodyBatteryDelta, steps: d.steps,
+    distanceKm: d.distanceM ? r1(d.distanceM / 1000) : null, gps: d.gps || null,
+    zones, laps: (d.laps || []).map((l, i) => ({ n: i + 1, min: r1((l.s || 0) / 60), avgHr: l.hr, maxHr: l.maxHr })),
+    segments, blocks,
+  };
+  if (withSeries) {
+    const k = Math.max(1, Math.ceil(t.length / 150));
+    out.hrSeries = t.filter((_, i) => i % k === 0).map((sec, j) => [clock(sec) ?? sec, hr[j * k]]);
+  }
+  return out;
 }
 
 // ---------------- tools ----------------
@@ -77,6 +130,16 @@ const TOOLS = [
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
   },
   {
+    name: 'garmin_activity',
+    description: "Full detail of one Garmin activity: summary (duration vs moving time, HR avg/max/min, training effect, load, intensity minutes, recovery HR, Body Battery change, sweat estimate), time in each HR zone, laps, the activity cut into segments at recording pauses (e.g. one segment per game when he paused between games) and into 5-minute blocks, each with avg/max HR and minutes in zone 4+. Pass the activity id from training_log, or a date (newest activity that day); with neither, the newest activity. Indoor activities: ignore distance/speed (no GPS), HR is valid.",
+    inputSchema: { type: 'object', properties: {
+      id: { type: 'string', description: 'Garmin activity id (training_log → garmin.id).' },
+      date: { type: 'string', description: 'YYYY-MM-DD (Brussels): newest activity of that day.' },
+      series: { type: 'boolean', description: 'Also return the heart-rate trace (about 150 points). Default false.' },
+    } },
+    annotations: { readOnlyHint: true },
+  },
+  {
     name: 'sync_garmin',
     description: "Pull the latest data from Garmin into Yosh now (last 2 days). Use only when garmin_daily shows today's night is missing.",
     inputSchema: { type: 'object', properties: {} },
@@ -100,7 +163,7 @@ const RUN = {
       const out = pick(l, ['title', 'type', 'status', 'durationMin', 'sessionRpe', 'readiness', 'notes', 'note', 'source', 'weekId']);
       out.date = String(l.loggedAt || '').slice(0, 10);
       if (Number.isInteger(l.day)) out.day = DAY_NAMES[l.day];
-      const gs = pick(g, ['typeKey', 'avgHr', 'maxHr', 'durationS', 'distanceM', 'calories', 'aerobicTE', 'anaerobicTE', 'load']);
+      const gs = pick(g, ['id', 'typeKey','avgHr', 'maxHr', 'durationS', 'distanceM', 'calories', 'aerobicTE', 'anaerobicTE', 'load']);
       if (Object.keys(gs).length) out.garmin = gs;
       if (Array.isArray(l.exercises) && l.exercises.length) {
         out.exercises = l.exercises.slice(0, 20).map((e) => pick(e, ['name', 'sets', 'reps', 'load', 'done', 'kg', 'setsDone', 'rpe']));
@@ -154,6 +217,18 @@ const RUN = {
     const at = new Date().toISOString();
     await db().collection(`users/${uid}/weights`).add({ kg, at, source: 'claude' });
     return { saved: true, kg, at };
+  },
+  async garmin_activity(uid, a) {
+    let id = a.id ? String(a.id).trim() : '';
+    if (a.date && !/^\d{4}-\d{2}-\d{2}$/.test(String(a.date))) throw Object.assign(new Error('date must be YYYY-MM-DD'), { input: true });
+    if (!id) {
+      const q = await db().collection(`users/${uid}/logs`).orderBy('loggedAt', 'desc').limit(200).get();
+      const hit = q.docs.map((d) => d.data()).find((l) => l.garmin?.id && (!a.date || String(l.garmin.start || l.loggedAt || '').slice(0, 10) === a.date));
+      if (!hit) return { found: false, note: a.date ? `No Garmin activity on ${a.date}. Try sync_garmin first.` : 'No Garmin activity on file.' };
+      id = String(hit.garmin.id);
+    }
+    if (!/^\d{5,15}$/.test(id)) throw Object.assign(new Error('Unknown activity id.'), { input: true });
+    return activityReport(await garminActivity(uid, id), !!a.series);
   },
   async sync_garmin(uid) {
     const r = await garminSync(uid, { force: true, days: 2 });
