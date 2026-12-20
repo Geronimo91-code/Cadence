@@ -312,7 +312,7 @@ export async function garminConnect(uid, pasted) {
   return garminSync(uid, { force: true, days: 14 });
 }
 
-export async function garminSync(uid, { force = false, days = 3 } = {}) {
+export async function garminSync(uid, { force = false, days = 3, maxDays = 7 } = {}) {
   const snap = await authRef(uid).get();
   if (!snap.exists) return { connected: false };
   const d = snap.data();
@@ -322,7 +322,9 @@ export async function garminSync(uid, { force = false, days = 3 } = {}) {
   try {
     const since = ymd(new Date(Date.now() - days * 86400000));
     result.activities = await syncActivities(tok, uid, since);
-    for (let i = Math.min(days, 7) - 1; i >= 0; i--) { await syncDay(tok, uid, ymd(new Date(Date.now() - i * 86400000))); result.days++; }
+    // oldest first, a few days at a time (each day is four Garmin calls)
+    const dates = []; for (let i = Math.min(days, maxDays) - 1; i >= 0; i--) dates.push(ymd(new Date(Date.now() - i * 86400000)));
+    for (let k = 0; k < dates.length; k += 5) { await Promise.all(dates.slice(k, k + 5).map((dt) => syncDay(tok, uid, dt))); result.days += dates.slice(k, k + 5).length; }
     try { result.eased = await easeToday(uid); } catch (e) { console.error('easeToday', e.message); }
     const lastSync = new Date().toISOString();
     await saveTok(uid, tok, { lastSync, lastError: null });

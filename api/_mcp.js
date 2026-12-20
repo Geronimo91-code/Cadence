@@ -141,8 +141,8 @@ const TOOLS = [
   },
   {
     name: 'sync_garmin',
-    description: "Pull the latest data from Garmin into Yosh now (last 2 days). Use only when garmin_daily shows today's night is missing.",
-    inputSchema: { type: 'object', properties: {} },
+    description: "Pull the latest data from Garmin into Yosh now (default the last 2 days). Use when garmin_daily shows today's night is missing, or with `days` (up to 30) to re-fetch older days, e.g. to fill in the `sleep` detail for nights synced before it existed.",
+    inputSchema: { type: 'object', properties: { days: { type: 'integer', minimum: 1, maximum: 30, description: 'How many most recent days to re-fetch (default 2).' } } },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
   },
 ];
@@ -230,8 +230,9 @@ const RUN = {
     if (!/^\d{5,15}$/.test(id)) throw Object.assign(new Error('Unknown activity id.'), { input: true });
     return activityReport(await garminActivity(uid, id), !!a.series);
   },
-  async sync_garmin(uid) {
-    const r = await garminSync(uid, { force: true, days: 2 });
+  async sync_garmin(uid, a = {}) {
+    const n = clampInt(a.days, 1, 30, 2);
+    const r = await garminSync(uid, { force: true, days: n, maxDays: 30 });
     if (r.connected === false) return { ok: false, error: 'Garmin is not connected in Yosh.' };
     return { ok: !r.error, activities: r.activities ?? null, days: r.days ?? null, error: r.error || undefined };
   },
