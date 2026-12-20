@@ -14,14 +14,14 @@
   ],
   "tabsDiag": [
     {
-      "at": "2026-12-20T11:16:06.212Z",
+      "at": "2026-12-20T11:27:38.253Z",
       "step": "today",
       "errors": [],
       "console": [],
       "failure": "\u001b[31mTimed out 5000ms waiting for \u001b[39m\u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nLocator: locator('#topTitle')\nExpected string: \u001b[32m\"Today\"\u001b[39m\nReceived string: \u001b[31m\"Sunday 20 December\"\u001b[39m\nCall log:\n  \u001b[2m- expect.toHaveText with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for locator('#topTitle')\u001b[22m\n\u001b[2m  -   locator resolved to <h2 id=\"topTitle\" class=\"top-date\" data-i18n=\"Today\">Sunday 20 December</h2>\u001b[22m\n\u001b[2m  -   unexpected value \"Sunday 20 December\"\u001b[22m\n\u001b[2m  -   locator resolved to <h2 id=\"topTitle\" class=\"top-date\" data-i18n=\"Today\""
     },
     {
-      "at": "2026-12-20T11:16:15.552Z",
+      "at": "2026-12-20T11:27:48.427Z",
       "step": "today",
       "errors": [],
       "console": [],
@@ -29,7 +29,7 @@
     }
   ],
   "rulesStatus": {
-    "at": "2026-12-20T11:16:09.458Z",
+    "at": "2026-12-20T11:27:43.141Z",
     "rules": "unchanged",
     "codesAdded": 0,
     "error": null
