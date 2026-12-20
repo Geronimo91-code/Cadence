@@ -220,6 +220,42 @@ export async function garminActivity(uid, id) {
   }
 }
 
+// Night detail from dailySleepData: bed/wake time, stages, awakenings, breathing, SpO2, sub-scores.
+// Times are athlete-local HH:MM. Garmin levels: 0 deep, 1 light, 2 REM, 3 awake.
+function sleepDetail(sleep) {
+  const s = sleep?.dailySleepDTO;
+  if (!s || !s.sleepTimeSeconds) return null;
+  const min = (v) => (Number.isFinite(Number(v)) && v !== null ? Math.round(Number(v) / 60) : null);
+  const n = (v) => (Number.isFinite(Number(v)) && v !== null ? Math.round(Number(v) * 10) / 10 : null);
+  const offMs = Number.isFinite(s.sleepStartTimestampLocal) && Number.isFinite(s.sleepStartTimestampGMT) ? s.sleepStartTimestampLocal - s.sleepStartTimestampGMT : 0;
+  const hhmm = (ms) => (Number.isFinite(ms) ? new Date(ms).toISOString().slice(11, 16) : null);
+  const gmtMs = (str) => { const t = Date.parse(String(str || '').replace(/\.\d+$/, '') + 'Z'); return Number.isFinite(t) ? t : null; };
+  const levels = Array.isArray(sleep.sleepLevels) ? sleep.sleepLevels : [];
+  const awake = levels
+    .filter((l) => Math.round(Number(l.activityLevel)) === 3)
+    .map((l) => { const a = gmtMs(l.startGMT), b = gmtMs(l.endGMT); return a && b ? { at: hhmm(a + offMs), min: Math.round((b - a) / 60000) } : null; })
+    .filter((x) => x && x.min >= 1);
+  const sc = s.sleepScores || {};
+  const q = (k) => sc[k]?.qualifierKey || null;
+  const out = {
+    bedtime: hhmm(s.sleepStartTimestampLocal), wakeTime: hhmm(s.sleepEndTimestampLocal),
+    deepMin: min(s.deepSleepSeconds), lightMin: min(s.lightSleepSeconds), remMin: min(s.remSleepSeconds), awakeMin: min(s.awakeSleepSeconds),
+    awakeCount: s.awakeCount ?? (awake.length || null),
+    awakenings: awake.slice(0, 30),
+    restlessMoments: sleep.restlessMomentsCount ?? null,
+    avgSleepHr: n(s.avgHeartRate), lowestHr: sleep.restingHeartRate ?? null,
+    respiration: n(s.averageRespirationValue), respirationLow: n(s.lowestRespirationValue),
+    spo2Avg: n(s.averageSpO2Value), spo2Low: n(s.lowestSpO2Value),
+    sleepStress: n(s.avgSleepStress),
+    bodyBatteryGain: sleep.bodyBatteryChange ?? null,
+    napMin: min(s.napTimeSeconds) || null,
+    needMin: s.sleepNeed?.actual ?? null,
+    scoreParts: { duration: q('totalDuration'), deep: q('deepPercentage'), light: q('lightPercentage'), rem: q('remPercentage'), awakenings: q('awakeCount'), restlessness: q('restlessness'), stress: q('stress') },
+    feedback: s.sleepScoreFeedback || null, insight: s.sleepScoreInsight || null,
+  };
+  return out;
+}
+
 async function syncDay(tok, uid, date) {
   const dn = tok.displayName;
   const safe = (p) => p.catch((e) => { if (e.code === 'auth') throw e; return null; });
@@ -247,6 +283,7 @@ async function syncDay(tok, uid, date) {
     recoveryAt: r?.timestamp ? String(r.timestamp).replace(' ', 'T') + (/[zZ]|[+-]\d\d:?\d\d$/.test(r.timestamp) ? '' : 'Z') : null,
     readinessFactors: r ? { sleep: r.sleepScoreFactorFeedback || null, recovery: r.recoveryTimeFactorFeedback || null, hrv: r.hrvFactorFeedback || null, load: r.acwrFactorFeedback || null, stress: r.stressHistoryFactorFeedback || null } : null,
     steps: sum?.totalSteps ?? null,
+    sleep: sleepDetail(sleep),
     syncedAt: new Date().toISOString(),
   };
   if (Object.entries(out).some(([k, v]) => !['date', 'syncedAt'].includes(k) && v !== null)) await db().doc(`users/${uid}/garmin/${date}`).set(out);

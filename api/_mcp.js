@@ -89,7 +89,7 @@ export function activityReport(d, withSeries = false) {
 const TOOLS = [
   {
     name: 'garmin_daily',
-    description: "Melih's Garmin watch data per day, newest first: sleep hours and score, overnight HRV and HRV status, resting HR, Body Battery high, average stress, Garmin training readiness (score, level, note, factors), recovery time left (minutes) and steps. Synced into Yosh every morning around 07:00 Brussels time. Use for 'how did I sleep', recovery, whether to train hard today.",
+    description: "Melih's Garmin watch data per day, newest first: sleep hours and score, overnight HRV and HRV status, resting HR, Body Battery high, average stress, Garmin training readiness (score, level, note, factors), recovery time left (minutes) and steps. `sleep` holds the night's detail: bedtime / wakeTime (local HH:MM), deep / light / REM / awake minutes, awakeCount and each awakening (local time + minutes), restless moments, avg and lowest sleep HR, breathing rate, SpO2, sleep stress, Body Battery gained overnight, nap minutes, sleep need, and Garmin's rating of each score part with its feedback. Days synced before 2026-12-20 have no `sleep` until re-synced. Synced into Yosh every morning around 07:00 Brussels time. Use for 'how did I sleep', recovery, whether to train hard today.",
     inputSchema: { type: 'object', properties: { days: { type: 'integer', minimum: 1, maximum: 60, description: 'How many most recent days (default 7).' } } },
     annotations: { readOnlyHint: true },
   },
