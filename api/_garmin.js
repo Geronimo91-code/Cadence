@@ -290,6 +290,27 @@ async function syncDay(tok, uid, date) {
   return out;
 }
 
+// All-day heart rate, live from Garmin (as fresh as the watch's last sync): [[epoch ms, bpm], ...], about one reading every 2 minutes
+export async function garminHeartRate(uid, dates) {
+  const snap = await authRef(uid).get();
+  if (!snap.exists) throw new GarminError('Garmin is not connected.', 'auth');
+  const d = snap.data();
+  const tok = { di_token: d.di_token, di_refresh_token: d.di_refresh_token, di_client_id: d.di_client_id, displayName: d.displayName };
+  try {
+    const points = new Map();
+    let restingHr = null;
+    // one after the other, so an expired token is renewed only once
+    for (const date of dates) {
+      const r = await call(tok, `/wellness-service/wellness/dailyHeartRate/${encodeURIComponent(tok.displayName)}`, { date });
+      for (const [ms, bpm] of r?.heartRateValues || []) if (Number.isFinite(ms) && bpm > 0) points.set(ms, bpm);
+      restingHr = r?.restingHeartRate ?? restingHr;
+    }
+    return { restingHr, points: [...points].sort((a, b) => a[0] - b[0]) };
+  } finally {
+    if (tok.dirty) await saveTok(uid, tok, {});
+  }
+}
+
 async function saveTok(uid, tok, extra) {
   const { dirty, ...rest } = tok;
   await authRef(uid).set({ ...rest, ...extra }, { merge: true });

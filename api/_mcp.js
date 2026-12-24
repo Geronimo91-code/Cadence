@@ -7,7 +7,7 @@
 // personal Garmin link (garminAuth/{uid} — admin-only, so that is the owner).
 import crypto from 'node:crypto';
 import { db, weekId, weekIdOffset, DAY_NAMES } from './_lib.js';
-import { garminSync, garminActivity } from './_garmin.js';
+import { garminSync, garminActivity, garminHeartRate } from './_garmin.js';
 
 const TZ = 'Europe/Brussels';
 const VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
@@ -30,6 +30,25 @@ const pick = (o, keys) => Object.fromEntries(keys.filter((k) => o[k] !== undefin
 function safeEqual(a, b) {
   const x = Buffer.from(String(a || '')), y = Buffer.from(String(b || ''));
   return x.length === y.length && crypto.timingSafeEqual(x, y);
+}
+
+const localStamp = (ms) => new Date(ms).toLocaleString('sv-SE', { timeZone: TZ }).slice(0, 16); // YYYY-MM-DD HH:MM
+
+// All-day heart rate cut to a local time window: latest reading, average / low / high, and averages per block
+export function heartRateReport(points, fromStamp, toStamp, blockMin = 30, now = Date.now()) {
+  const pts = points.map(([ms, bpm]) => ({ ms, bpm, at: localStamp(ms) })).filter((p) => p.at >= fromStamp && p.at <= toStamp);
+  if (!pts.length) return { from: fromStamp, to: toStamp, readings: 0, note: 'No heart rate from the watch in this window: not worn, or not synced to Garmin Connect yet.' };
+  const avg = (a) => Math.round(a.reduce((t, p) => t + p.bpm, 0) / a.length);
+  const low = pts.reduce((a, p) => (p.bpm < a.bpm ? p : a)), high = pts.reduce((a, p) => (p.bpm > a.bpm ? p : a));
+  const last = pts[pts.length - 1];
+  const byBlock = new Map();
+  for (const p of pts) { const k = Math.floor(p.ms / (blockMin * 60000)); if (!byBlock.has(k)) byBlock.set(k, []); byBlock.get(k).push(p); }
+  return {
+    from: fromStamp, to: toStamp, readings: pts.length,
+    latest: { bpm: last.bpm, at: last.at, minutesAgo: Math.max(0, Math.round((now - last.ms) / 60000)) },
+    avgHr: avg(pts), lowest: { bpm: low.bpm, at: low.at }, highest: { bpm: high.bpm, at: high.at },
+    blocks: [...byBlock].map(([k, a]) => ({ start: localStamp(k * blockMin * 60000), avgHr: avg(a), minHr: Math.min(...a.map((p) => p.bpm)), maxHr: Math.max(...a.map((p) => p.bpm)) })),
+  };
 }
 
 // One activity, shaped for coaching: summary, zones, laps, segments (split at recording pauses) and 5-min blocks.
@@ -140,6 +159,16 @@ const TOOLS = [
     annotations: { readOnlyHint: true },
   },
   {
+    name: 'garmin_heart_rate',
+    description: "Melih's all-day heart rate from the watch, read live from Garmin (one reading about every 2 minutes): the latest reading with its time and age, average / lowest / highest, and 30-minute blocks. Works without a sleep record. Use for 'what is my heart rate now', or for a window such as last night: from 23:00 to 08:00 with date = the morning (a from later than to starts the evening before). The latest reading is only as fresh as the watch's last sync with the phone, so state its time.",
+    inputSchema: { type: 'object', properties: {
+      date: { type: 'string', description: 'YYYY-MM-DD (Brussels), default today.' },
+      from: { type: 'string', description: 'Window start, local HH:MM (default 00:00).' },
+      to: { type: 'string', description: 'Window end, local HH:MM (default 23:59).' },
+    } },
+    annotations: { readOnlyHint: true },
+  },
+  {
     name: 'sync_garmin',
     description: "Pull the latest data from Garmin into Yosh now (default the last 2 days). Use when garmin_daily shows today's night is missing, or with `days` (up to 30) to re-fetch older days, e.g. to fill in the `sleep` detail for nights synced before it existed.",
     inputSchema: { type: 'object', properties: { days: { type: 'integer', minimum: 1, maximum: 30, description: 'How many most recent days to re-fetch (default 2).' } } },
@@ -229,6 +258,16 @@ const RUN = {
     }
     if (!/^\d{5,15}$/.test(id)) throw Object.assign(new Error('Unknown activity id.'), { input: true });
     return activityReport(await garminActivity(uid, id), !!a.series);
+  },
+  async garmin_heart_rate(uid, a = {}) {
+    const bad = (m) => { throw Object.assign(new Error(m), { input: true }); };
+    const date = a.date || today(), from = a.from || '00:00', to = a.to || '23:59';
+    if (!/^\d{4}-\d\d-\d\d$/.test(date) || isNaN(Date.parse(date))) bad('date must be YYYY-MM-DD.');
+    for (const t of [from, to]) if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(t)) bad('from and to must be HH:MM.');
+    const prev = new Date(Date.parse(date) - 86400000).toISOString().slice(0, 10);
+    const overnight = from > to;
+    const { restingHr, points } = await garminHeartRate(uid, overnight ? [prev, date] : [date]);
+    return { restingHr, ...heartRateReport(points, `${overnight ? prev : date} ${from}`, `${date} ${to}`) };
   },
   async sync_garmin(uid, a = {}) {
     const n = clampInt(a.days, 1, 30, 2);
