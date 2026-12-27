@@ -1,12 +1,14 @@
 // Personal MCP server: lets Claude (claude.ai custom connector, chats and scheduled tasks) read the owner's
-// Yosh data — Garmin wellness, training logs, the week plan, weight and nutrition — and log a weigh-in.
+// Yosh data — Garmin wellness, training logs, the week plan, weight and nutrition — log weigh-ins and sessions, and,
+// in coach mode, edit the plan session by session (_coach.js).
 // Reached through the rewrite /mcp/<MCP_SECRET> → /api/report?mcp=1&key=<secret> (Hobby plan: 12-function cap,
 // so this rides inside report.js instead of being its own function).
 // Stateless Streamable HTTP: every POST carries one JSON-RPC message (or a batch) and gets a JSON answer.
 // Only the owner's data is ever served: the uid comes from MCP_UID, or else from the one account that has the
 // personal Garmin link (garminAuth/{uid} — admin-only, so that is the owner).
 import crypto from 'node:crypto';
-import { db, weekId, weekIdOffset, DAY_NAMES } from './_lib.js';
+import { db, weekId, weekIdOffset, sessionKey, DAY_NAMES } from './_lib.js';
+import { coachManaged, placeOf, dateOf, setSession, moveSession, removeSession, setWeek, logSession, setDay, readDay, logMeal } from './_coach.js';
 import { garminSync, garminActivity, garminHeartRate } from './_garmin.js';
 
 const TZ = 'Europe/Brussels';
@@ -120,8 +122,8 @@ const TOOLS = [
   },
   {
     name: 'week_plan',
-    description: "Melih's Yosh training plan for a week: each session's day, title, type, duration, purpose and exercises (sets, reps, load). Fixed sessions are team practices or matches.",
-    inputSchema: { type: 'object', properties: { week: { type: 'string', enum: ['this', 'next', 'last'], description: "Which week (default 'this')." } } },
+    description: "Melih's Yosh training plan for a week: each session's day, title, type, duration, purpose and exercises (sets, reps, load). Fixed sessions are team practices or matches. `logged` is the status once he did or skipped it.",
+    inputSchema: { type: 'object', properties: { week: { type: 'string', enum: ['this', 'next', 'last'], description: "Which week (default 'this')." }, date: { type: 'string', description: 'Any day (YYYY-MM-DD) of the week you want, instead of `week`.' } } },
     annotations: { readOnlyHint: true },
   },
   {
@@ -176,6 +178,80 @@ const TOOLS = [
   },
 ];
 
+// ---------------- coach tools: edit the plan one session at a time (see _coach.js) ----------------
+const EXERCISES = { type: 'array', maxItems: 20, items: { type: 'object', properties: {
+  name: { type: 'string', description: "English exercise name, e.g. 'Back squat', 'Romanian deadlift', 'Face pull'." }, sets: { type: 'integer', minimum: 1, maximum: 20 }, reps: { type: 'string', description: "e.g. '8', '6 / side', '30 s'." },
+  load: { type: 'string', description: "e.g. '50 kg', 'RPE 7', 'bodyweight'. Kept exactly as written." }, restSec: { type: 'integer', minimum: 0, maximum: 900 }, cues: { type: 'string' },
+}, required: ['name', 'sets', 'reps'] } };
+const SESSION = {
+  date: { type: 'string', description: 'YYYY-MM-DD (Brussels).' },
+  title: { type: 'string', description: "Short name, e.g. 'Gym A · Lower strength'." },
+  type: { type: 'string', enum: ['strength', 'speed', 'conditioning', 'skills', 'match', 'mobility'], description: 'skills = team practice, match = game or tournament.' },
+  timeOfDay: { type: 'string', enum: ['morning', 'afternoon', 'evening'] },
+  durationMin: { type: 'integer', minimum: 1, maximum: 600 },
+  targetRpe: { type: 'integer', minimum: 1, maximum: 10 },
+  fixed: { type: 'boolean', description: 'true for a team practice or match whose time is not ours to move.' },
+  intent: { type: 'string', description: 'One sentence: what this session is for, plus the start time if there is one.' },
+  why: { type: 'string', description: 'One short sentence to Melih about why it suits him now.' },
+  warmup: { type: 'array', items: { type: 'string' } }, exercises: EXERCISES, cooldown: { type: 'array', items: { type: 'string' } },
+};
+const WRITE = { readOnlyHint: false, destructiveHint: false, idempotentHint: true };
+TOOLS.push(
+  {
+    name: 'coach_mode',
+    description: "Whether Melih's plan is coach-managed. On: only these tools (and Melih himself in the app) change his plan, and Yosh never generates, rebuilds, eases or closes his week. Off: Yosh plans his weeks itself again. Call without `on` to read it. Affects only his account.",
+    inputSchema: { type: 'object', properties: { on: { type: 'boolean' } } }, annotations: WRITE,
+  },
+  {
+    name: 'set_session',
+    description: "Change or add ONE session in Melih's Yosh plan; every other session stays as it is. If the day has a session, the fields you pass replace those fields and the rest is kept (passing `exercises` replaces the whole list, so send all of them). If the day is a rest day, the session is created (title, type and durationMin needed). A day with two sessions needs `slot`; `add: true` puts a second session on the day. Logged sessions cannot be changed.",
+    inputSchema: { type: 'object', properties: { ...SESSION, slot: { type: 'integer', enum: [0, 1] }, add: { type: 'boolean' } }, required: ['date'] }, annotations: WRITE,
+  },
+  {
+    name: 'move_session',
+    description: 'Move one planned session to another day, also into another week. Nothing else changes; the old day becomes a rest day if it is empty.',
+    inputSchema: { type: 'object', properties: { from: { type: 'string', description: 'YYYY-MM-DD.' }, to: { type: 'string', description: 'YYYY-MM-DD.' }, slot: { type: 'integer', enum: [0, 1], description: 'Only when the from day has two sessions.' }, timeOfDay: { type: 'string', enum: ['morning', 'afternoon', 'evening'] } }, required: ['from', 'to'] },
+    annotations: { ...WRITE, idempotentHint: false },
+  },
+  {
+    name: 'remove_session',
+    description: 'Cancel one planned session: it leaves the plan and does not count as missed. For a session he was meant to do and skipped, use log_session with status skipped instead.',
+    inputSchema: { type: 'object', properties: { date: { type: 'string', description: 'YYYY-MM-DD.' }, slot: { type: 'integer', enum: [0, 1] } }, required: ['date'] },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false },
+  },
+  {
+    name: 'set_week',
+    description: "Write a whole new week, or only its focus / rationale / phase. With `sessions`, everything not yet logged in that week is replaced by them (days left out are rest days), so for a small change use set_session or move_session instead.",
+    inputSchema: { type: 'object', properties: { date: { type: 'string', description: 'Any day in the week, YYYY-MM-DD.' }, phase: { type: 'string', enum: ['base', 'build', 'peak', 'taper', 'maintain'] }, focus: { type: 'string', description: 'One sentence on what this week is for.' }, rationale: { type: 'string', description: '2–3 sentences to Melih on the logic of the week.' }, sessions: { type: 'array', maxItems: 14, items: { type: 'object', properties: SESSION, required: ['date', 'title', 'type', 'durationMin'] } } }, required: ['date'] },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
+  },
+  {
+    name: 'log_session',
+    description: "Log what Melih says he did (or skipped). It fills in the planned session of that day, keeping any Garmin data already on it; with nothing planned, or `extra: true`, it is saved as an extra session (title needed). Only log what he states.",
+    inputSchema: { type: 'object', properties: { date: { type: 'string', description: 'YYYY-MM-DD, today or earlier.' }, slot: { type: 'integer', enum: [0, 1] }, status: { type: 'string', enum: ['done', 'partial', 'skipped'], description: 'Default done.' }, durationMin: { type: 'integer', minimum: 1, maximum: 600 }, sessionRpe: { type: 'integer', minimum: 1, maximum: 10 }, note: { type: 'string' }, extra: { type: 'boolean' }, title: { type: 'string' }, type: SESSION.type,
+      exercises: { type: 'array', maxItems: 20, items: { type: 'object', properties: { name: { type: 'string', description: 'English exercise name, as in the plan.' }, sets: { type: 'integer', minimum: 1, maximum: 20 }, reps: { type: 'integer' }, kg: { type: 'number' }, rpe: { type: 'number' } }, required: ['name'] } } }, required: ['date'] },
+    annotations: { ...WRITE, idempotentHint: false },
+  },
+  {
+    name: 'day_plan',
+    description: "One day's coach menu (meals with times, kcal and protein), calorie and macro targets and coach note, next to what Melih actually logged as eaten that day.",
+    inputSchema: { type: 'object', properties: { date: { type: 'string', description: 'YYYY-MM-DD (Brussels), default today.' } } }, annotations: { readOnlyHint: true },
+  },
+  {
+    name: 'set_day',
+    description: "Write one day's menu, targets or note; it shows on Yosh's Today and Nutrition screens, where he ticks meals off as eaten. Fields you leave out stay. `meals` replaces the day's whole menu, so send all of them.",
+    inputSchema: { type: 'object', properties: { date: { type: 'string', description: 'YYYY-MM-DD.' }, kcal: { type: 'integer', description: 'Target for the day.' }, protein: { type: 'integer', description: 'Target, g.' }, carbs: { type: 'integer', description: 'Target, g (worked out from kcal if left out).' }, fat: { type: 'integer', description: 'Target, g (default 65).' },
+      meals: { type: 'array', maxItems: 8, items: { type: 'object', properties: { time: { type: 'string', description: 'HH:MM.' }, name: { type: 'string', description: 'What to eat, with amounts.' }, kcal: { type: 'integer' }, protein: { type: 'integer' }, carbs: { type: 'integer' }, fat: { type: 'integer' } }, required: ['name', 'kcal', 'protein'] } },
+      note: { type: 'string', description: 'One to three short sentences from the coach for this day.' } }, required: ['date'] }, annotations: WRITE,
+  },
+  {
+    name: 'log_meal',
+    description: "Add one thing Melih says he ate to that day's food log in Yosh. Estimate kcal and macros from his description. If it is a meal from the menu, pass its id as menuId so it shows as ticked.",
+    inputSchema: { type: 'object', properties: { date: { type: 'string', description: 'YYYY-MM-DD, today or earlier.' }, name: { type: 'string' }, kcal: { type: 'integer' }, protein: { type: 'integer' }, carbs: { type: 'integer' }, fat: { type: 'integer' }, menuId: { type: 'string' } }, required: ['date', 'name', 'kcal', 'protein'] },
+    annotations: { ...WRITE, idempotentHint: false },
+  },
+);
+
 const RUN = {
   async garmin_daily(uid, a) {
     const n = clampInt(a.days, 1, 60, 7);
@@ -203,18 +279,20 @@ const RUN = {
   },
   async week_plan(uid, a) {
     const base = weekId(new Date(today() + 'T12:00:00'));
-    const id = a.week === 'next' ? weekIdOffset(base, 1) : a.week === 'last' ? weekIdOffset(base, -1) : base;
+    const id = a.date ? placeOf(a.date).wk : a.week === 'next' ? weekIdOffset(base, 1) : a.week === 'last' ? weekIdOffset(base, -1) : base;
     const snap = await db().doc(`users/${uid}/plans/${id}`).get();
-    if (!snap.exists) return { weekId: id, sessions: [], note: 'No plan generated for this week yet.' };
+    if (!snap.exists) return { weekId: id, coachManaged: await coachManaged(uid), sessions: [], note: 'No plan written for this week yet.' };
+    const logs = new Map((await db().collection(`users/${uid}/logs`).where('weekId', '==', id).get()).docs.map((d) => [d.id, d.data().status]));
     const p = snap.data();
     const sessions = (p.sessions || []).map((s) => {
-      const out = pick(s, ['title', 'type', 'durationMin', 'intent', 'fixed', 'time', 'slot']);
-      out.day = DAY_NAMES[s.day] || s.day;
+      const out = pick(s, ['title', 'type', 'durationMin', 'targetRpe', 'intent', 'fixed', 'timeOfDay', 'slot', 'warmup', 'cooldown']);
+      out.day = DAY_NAMES[s.day] || s.day; out.date = dateOf(id, s.day);
+      if (s.type !== 'rest' && logs.has(sessionKey(id, s.day, s.slot || 0))) out.logged = logs.get(sessionKey(id, s.day, s.slot || 0));
       if (s.eased) out.eased = s.eased.reason || true;
       if (Array.isArray(s.exercises)) out.exercises = s.exercises.slice(0, 20).map((e) => pick(e, ['name', 'sets', 'reps', 'load', 'restSec', 'cues']));
       return out;
     });
-    return { weekId: id, focus: p.focus || p.theme || p.summary || undefined, sessions };
+    return { weekId: id, coachManaged: await coachManaged(uid), focus: p.focus || p.theme || p.summary || undefined, sessions };
   },
   async weight_history(uid, a) {
     const n = clampInt(a.days, 7, 365, 60);
@@ -275,6 +353,18 @@ const RUN = {
     if (r.connected === false) return { ok: false, error: 'Garmin is not connected in Yosh.' };
     return { ok: !r.error, activities: r.activities ?? null, days: r.days ?? null, error: r.error || undefined };
   },
+  async coach_mode(uid, a) {
+    if (typeof a.on === 'boolean') await db().doc(`users/${uid}`).set({ coachManaged: a.on }, { merge: true });
+    return { coachManaged: await coachManaged(uid) };
+  },
+  set_session: (uid, a) => setSession(uid, a),
+  move_session: (uid, a) => moveSession(uid, a),
+  remove_session: (uid, a) => removeSession(uid, a),
+  set_week: (uid, a) => setWeek(uid, a),
+  log_session: (uid, a) => logSession(uid, a, today()),
+  day_plan: (uid, a) => readDay(uid, a.date || today()),
+  set_day: (uid, a) => setDay(uid, a),
+  log_meal: (uid, a) => logMeal(uid, a, today()),
 };
 
 // ---------------- JSON-RPC ----------------
@@ -288,7 +378,7 @@ async function answer(msg) {
   if (method.startsWith('notifications/')) return null;
   if (method === 'initialize') {
     const v = VERSIONS.includes(params.protocolVersion) ? params.protocolVersion : VERSIONS[0];
-    return ok(id, { protocolVersion: v, capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'yosh', title: 'Yosh', version: '1.0.0' }, instructions: "Melih's personal training data from Yosh: Garmin sleep/HRV/readiness, logged sessions, the week plan, weight and meals. All times are Europe/Brussels." });
+    return ok(id, { protocolVersion: v, capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'yosh', title: 'Yosh', version: '1.0.0' }, instructions: "Melih's personal training data from Yosh: Garmin sleep/HRV/readiness, logged sessions, the week plan, weight and meals. In coach mode the plan here is his only training plan: change single sessions with set_session / move_session / remove_session, log what he did with log_session, and write each day's menu with set_day. All times are Europe/Brussels." });
   }
   if (method === 'ping') return ok(id, {});
   if (method === 'tools/list') return ok(id, { tools: TOOLS });

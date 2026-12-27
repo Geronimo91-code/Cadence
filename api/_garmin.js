@@ -585,7 +585,9 @@ export async function easeToday(uid) {
   const ref = db().doc(`users/${uid}/plans/${wk}`);
   const p = await ref.get(); if (!p.exists) return null;
   const plan = p.data();
-  const lang = (await db().doc(`users/${uid}`).get()).data()?.profile?.lang || 'en';
+  const userData = (await db().doc(`users/${uid}`).get()).data();
+  if (userData?.coachManaged === true) return null; // coach mode: the coach decides when a day gets lighter
+  const lang = userData?.profile?.lang || 'en';
   let changed = null;
   for (let i = 0; i < (plan.sessions || []).length; i++) {
     const s = plan.sessions[i];

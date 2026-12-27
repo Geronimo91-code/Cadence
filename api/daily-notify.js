@@ -35,6 +35,8 @@ export default async function handler(req, res) {
     const today = todayInZone(sub.timezone || 'Europe/Brussels');
     let outcome;
     try {
+      const managed = (await db().doc(`users/${uid}`).get()).data()?.coachManaged === true;
+      if (managed) { run.skipped++; await subDoc.ref.set({ lastReminder: { at: run.at, outcome: 'skipped: the coach sends the reminders' } }, { merge: true }); continue; }
       const plan = await planForWeek(uid, today.weekId);
       let payload = null;
       if (!plan) {

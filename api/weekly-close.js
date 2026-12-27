@@ -4,6 +4,7 @@
 import { waitUntil } from '@vercel/functions';
 import { requireCron, db, weekId, weekIdOffset } from './_lib.js';
 import { reviewWeek } from './weekly-review.js';
+import { isCoachManaged } from './_coach.js';
 
 const PARALLEL = 3; // the free AI allows only a few requests at once; more would push people onto the backup template
 
@@ -17,6 +18,7 @@ export default async function handler(req, res) {
   for (let i = 0; i < users.docs.length; i += 10) {
     await Promise.all(users.docs.slice(i, i + 10).map(async (u) => {
       const data = u.data(); if (!data.profile) return;
+      if (isCoachManaged(data)) { results.coachManaged = (results.coachManaged || 0) + 1; return; } // their coach closes the week
       const s = await status(u.id, thisWeek, lastWeek);
       if (s === 'due') due.push({ uid: u.id, test: /@example\.com$/i.test(data.email || '') });
       else results[s]++;
@@ -57,6 +59,7 @@ async function closeOne(req, res, uid) {
   const snap = await db().doc(`users/${uid}`).get();
   const profile = snap.data()?.profile;
   if (!profile) return res.status(404).json({ error: 'No such athlete' });
+  if (isCoachManaged(snap.data())) return res.status(200).json({ uid, outcome: 'coach managed' });
   if ((await status(uid, thisWeek, lastWeek)) !== 'due') return res.status(200).json({ uid, outcome: 'not due' }); // closed meanwhile (app or another run)
   try {
     const out = await reviewWeek(uid, profile, lastWeek);

@@ -1118,7 +1118,7 @@ function translateStatic() {
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-const freshUserState = () => ({ profile: null, plan: null, plans: [], logs: {}, review: null, view: 'today', planWeek: null, clubIds: [], clubId: null, club: null, me: null, clubNames: {}, isAdmin: undefined });
+const freshUserState = () => ({ profile: null, plan: null, plans: [], logs: {}, review: null, view: 'today', planWeek: null, clubIds: [], clubId: null, club: null, me: null, clubNames: {}, isAdmin: undefined, coachManaged: false });
 const state = { user: null, ...freshUserState() };
 let sessionUid = null;
 
@@ -1457,6 +1457,7 @@ function applyUserDoc(snap) {
   const udata = snap.exists ? snap.data() : {};
   state.clubIds = Array.isArray(udata.clubIds) ? udata.clubIds : (udata.clubId ? [udata.clubId] : []);
   state.shareRecovery = !!udata.shareRecovery;
+  state.coachManaged = udata.coachManaged === true; // the plan is written by the athlete's own coach; Yosh builds nothing for them
   state.consent = udata.consent || null;
   state.clubId = state.clubIds[0] || null;
   return udata;
@@ -2031,6 +2032,7 @@ function planIsFuture() { return state.plan && state.plan.weekId > isoWeekId(); 
 // A finished week the Monday job did not get to (or that had nothing logged) closes by itself when the app opens — once per week per session
 let autoCloseTried = null;
 function autoCloseWeek() {
+  if (state.coachManaged) return;
   if (!planIsPast() || state.review?.weekId === state.plan.weekId || autoCloseTried === state.plan.weekId) return;
   autoCloseTried = state.plan.weekId;
   runReview(null, state.plan.weekId, { auto: true });
@@ -2218,6 +2220,7 @@ function buildLines(p) {
 }
 // Builds the week in front of the athlete. mode 'first': a new account's first week; 'upgrade': replace a backup week with an AI one.
 async function buildFirstWeek(mode = 'first') {
+  if (state.coachManaged) { enterApp(); return; }
   const p = state.profile || {}; const upgrade = mode === 'upgrade';
   document.getElementById('buildOv')?.remove();
   const ov = document.createElement('div'); ov.id = 'buildOv'; ov.className = 'build-ov'; ov.setAttribute('role', 'status'); ov.setAttribute('aria-live', 'polite');
@@ -2305,6 +2308,52 @@ function navigate(view) {
   window.scrollTo(0, 0);
 }
 
+/* ---------- coach mode: the day's menu, targets and note, written by the athlete's own coach ---------- */
+async function loadCoachDay(date) {
+  if (!state.coachManaged) return null;
+  try { const d = await db.doc('users/' + state.user.uid + '/coachDays/' + date).get(); return d.exists ? d.data() : null; } catch (_) { return null; }
+}
+const coachTargets = (day, fallback) => (day?.targets?.kcal ? { ...fallback, ...day.targets } : fallback);
+// Rows with one tap per meal; onTick gets the menu meal and whether it is now eaten
+function coachMenu(day, eaten, onTick) {
+  const box = document.createElement('div'); box.className = 'coachmenu';
+  (day.meals || []).forEach((m) => {
+    const on = eaten.some((x) => x.menuId === m.id);
+    const row = document.createElement('div'); row.className = 'meal';
+    row.innerHTML = `<div class="m"><strong>${esc(m.name)}</strong><span>${m.time ? esc(m.time) + ' · ' : ''}${m.kcal} kcal · ${m.protein} g ${T('Protein').toLowerCase()}</span></div>${onTick ? `<button type="button" class="btn sm${on ? '' : ' secondary'}" aria-pressed="${on}" aria-label="${esc(T('Eaten') + ': ' + m.name)}">${on ? '✓' : T('Eaten')}</button>` : ''}`;
+    const b = row.querySelector('button'); if (b) b.onclick = () => { b.disabled = true; onTick(m, !on); };
+    box.append(row);
+  });
+  return box;
+}
+async function tickMenuMeal(date, m, on) {
+  const ref = db.doc('users/' + state.user.uid + '/nutrition/' + date);
+  const d = await ref.get(); let meals = d.exists ? (d.data().meals || []) : [];
+  meals = meals.filter((x) => x.menuId !== m.id);
+  if (on) meals.push({ id: Date.now().toString(36), menuId: m.id, name: m.name, kcal: m.kcal, protein: m.protein, carbs: m.carbs || 0, fat: m.fat || 0, at: new Date().toISOString() });
+  await ref.set({ date, meals, updatedAt: new Date().toISOString() }, { merge: true });
+  return meals;
+}
+// Today screen: the coach's note on top, the menu under the training
+function paintCoachToday(noteEl, menuEl) {
+  const date = dateKey();
+  Promise.all([loadCoachDay(date), db.doc('users/' + state.user.uid + '/nutrition/' + date).get().then((d) => (d.exists ? d.data().meals || [] : [])).catch(() => [])]).then(([day, eaten]) => {
+    if (!day || !noteEl.isConnected) return;
+    if (day.note) noteEl.innerHTML = `<div class="card sage todaycard" id="coachNote"><strong>${T('From your coach')}</strong><p class="muted" style="margin:4px 0 0;white-space:pre-wrap">${esc(day.note)}</p></div>`;
+    if (!(day.meals || []).length) return;
+    const paint = (list) => {
+      menuEl.innerHTML = '';
+      const c = document.createElement('div'); c.className = 'card todaycard'; c.id = 'coachMenu';
+      const k = list.reduce((a, m) => a + (m.kcal || 0), 0), pr = list.reduce((a, m) => a + (m.protein || 0), 0);
+      c.innerHTML = `<h3>${T("Today's menu")}</h3><p class="muted small">${k}${day.targets ? ' / ' + day.targets.kcal : ''} kcal · ${Math.round(pr)}${day.targets ? ' / ' + day.targets.protein : ''} g ${T('Protein').toLowerCase()}</p>`;
+      c.append(coachMenu(day, list, async (m, on) => { try { paint(await tickMenuMeal(date, m, on)); } catch (_) { toast(T('Could not save meal.')); paint(list); } }));
+      const add = document.createElement('button'); add.type = 'button'; add.className = 'btn ghost sm'; add.style.paddingLeft = '0'; add.textContent = '+ ' + T('I ate something else'); add.onclick = () => { nutDay = date; navigate('nutrition'); };
+      c.append(add); menuEl.append(c);
+    };
+    paint(eaten);
+  });
+}
+
 async function viewToday(el) {
   // Today always works from this week's plan, even if the Plan tab is showing next week
   if (state.plan && state.plan.weekId !== isoWeekId() && state.plans.some((x) => x.weekId === isoWeekId())) { await loadPlan(isoWeekId()); if (state.view !== 'today') return; }
@@ -2317,12 +2366,19 @@ async function viewToday(el) {
     (() => { const line = coachLine(p, planIsCurrent() ? (state.plan.sessions || []).filter((x) => x.day === todayIndex() && x.type !== 'rest') : []); return line ? `<p class="coachline">${COACH_MARK}<span>${line}</span></p>` : ''; })();
   el.append(head);
   paintStreak();
+  const coachMenuEl = document.createElement('div');
+  if (state.coachManaged) { const n = document.createElement('div'); el.append(n); setTimeout(() => paintCoachToday(n, coachMenuEl), 0); }
   if (isGuest()) {
     const g = document.createElement('div'); g.className = 'card guestcard';
     g.innerHTML = `<b>${T('You are trying Yosh as a guest')}</b><small>${T('Save your account so you never lose your plan and progress, and can sign in on any device.')}</small><button type="button" class="btn sm" id="btnSaveAcct">${T('Save my account')}</button>`;
     el.append(g); $('#btnSaveAcct', g).onclick = openSaveAccount;
   }
 
+  if (state.coachManaged && (!state.plan || planIsPast())) {
+    el.insertAdjacentHTML('beforeend', `<div class="card"><strong>${T('No plan for this week yet')}</strong><p class="muted small" style="margin:4px 0 0">${T('Your coach has not written this week yet.')}</p></div>`);
+    el.append(coachMenuEl);
+    return;
+  }
   if (!state.plan) {
     const c = document.createElement('div'); c.className = 'card';
     c.innerHTML = `<div class="empty"><h3>${T('No plan yet')}</h3><p>${T('Yosh will build your first week from the setup you just completed.')}</p><button class="btn" id="btnGen">${T('Build my first week')}</button></div>`;
@@ -2397,6 +2453,8 @@ async function viewToday(el) {
     el.append(c); sessionPhoto(c, sess);
     $('#btnOpenToday' + i).onclick = () => openSession(sess);
   });
+
+  if (state.coachManaged) el.append(coachMenuEl);
 
   // ---- tournament day ----
   {
@@ -2474,10 +2532,10 @@ async function viewToday(el) {
   // ---- quick actions ----
   if (planIsCurrent()) {
     const qa = document.createElement('div'); qa.className = 'quick'; qa.dataset.opt = '2';
-    qa.innerHTML = `<button type="button" class="chip" id="qaExtra">+ ${T('Extra session')}</button><button type="button" class="chip" id="qaRebuild">${T('Rebuild this week')}</button>`;
+    qa.innerHTML = `<button type="button" class="chip" id="qaExtra">+ ${T('Extra session')}</button>${state.coachManaged ? '' : `<button type="button" class="chip" id="qaRebuild">${T('Rebuild this week')}</button>`}`;
     el.append(qa);
     $('#qaExtra').onclick = () => openExtra();
-    $('#qaRebuild').onclick = () => openRebuild();
+    if ($('#qaRebuild')) $('#qaRebuild').onclick = () => openRebuild();
   }
 
   // ---- the plan's focus for this week ----
@@ -2488,8 +2546,8 @@ async function viewToday(el) {
     el.append(c);
   }
 
-  // ---- food, one compact line ----
-  if (p.nutrition) {
+  // ---- food, one compact line (in coach mode the coach's menu above shows this) ----
+  if (p.nutrition && !state.coachManaged) {
     const trainingDay = realToday.length > 0;
     const tg = nutritionTargets(p, trainingDay);
     const nc = document.createElement('div'); nc.className = 'card todaycard';
@@ -2596,6 +2654,7 @@ function viewPlan(el) {
     el.insertAdjacentHTML('beforeend', `<div class="card amber"><strong>${T('Your note for this week')}</strong><div class="muted small" style="margin-top:4px;white-space:pre-wrap">${esc(p.weekNote)}</div>${planIsCurrent() ? `<button class="btn ghost sm" id="btnEditNote" style="padding-left:0;margin-top:4px">${T('Edit')}</button>` : ''}</div>`);
     if ($('#btnEditNote')) $('#btnEditNote').onclick = () => openRebuild();
   }
+  if (state.coachManaged && !planIsPast()) el.insertAdjacentHTML('beforeend', `<p class="muted small" id="coachManaged">${T('Your coach writes this plan. Tell your coach what to change.')}</p>`);
   if (p.source === 'template') el.insertAdjacentHTML('beforeend', `<div class="card amber"><strong>${T('Backup week')}</strong><div class="muted small">${T('Built from your settings while the plan service was unavailable. Rebuild for a tailored week.')}</div></div>`);
   if (!p.sessions.some((x) => Array.isArray(x.warmup))) el.insertAdjacentHTML('beforeend', `<div class="card amber"><strong>${T('This plan is in an older format')}</strong><div class="muted small">${T('Use Rebuild this week below to get full session details.')}</div></div>`);
   const t = todayIndex();
@@ -2652,14 +2711,14 @@ function viewPlan(el) {
     if (why.length >= 50 || fixes.length) el.insertAdjacentHTML('beforeend', `<div class="card sage"><h3 style="margin-bottom:6px">${T('Why this week')}</h3>${why.length >= 50 ? `<p class="muted">${esc(why)}</p>` : ''}${fixes.length ? `<p class="muted small" style="margin-top:8px;font-weight:600">${T('Adjusted by the coach check')}</p><ul class="muted small cc-list">${fixes.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}</div>`);
   }
   const reviewed = state.review && state.review.weekId === p.weekId;
-  if (!planIsFuture() && !reviewed) {
+  if (!planIsFuture() && !reviewed && !state.coachManaged) {
     const soon = todayIndex() >= 5 || planIsPast();
     el.insertAdjacentHTML('beforeend', `<button class="btn${soon ? '' : ' secondary'}" id="btnClose" style="margin-top:16px">${T('Close the week')}</button><p class="muted small" style="margin-top:8px;text-align:center">${soon ? T('Get feedback on this week and next week\'s plan.') : T('Best done on the weekend, once your sessions are logged.')}</p>`);
     $('#btnClose').onclick = (ev) => { if (todayIndex() < 5 && !planIsPast() && !confirm(T('The week isn\'t over yet. Close it anyway?'))) return; runReview(ev.currentTarget, p.weekId); };
   }
   if (reviewed) el.insertAdjacentHTML('beforeend', `<button class="btn secondary" id="btnSeeReview" style="margin-top:16px">${T('Read this week\'s review')}</button>`);
   if (reviewed) $('#btnSeeReview').onclick = () => openReview(state.review);
-  if (!planIsPast()) el.insertAdjacentHTML('beforeend', `<button class="linkbtn" id="btnRebuild">${T('Rebuild this week from my profile')}</button>`);
+  if (!planIsPast() && !state.coachManaged) el.insertAdjacentHTML('beforeend', `<button class="linkbtn" id="btnRebuild">${T('Rebuild this week from my profile')}</button>`);
   if ($('#btnRebuild')) $('#btnRebuild').onclick = () => openRebuild();
 }
 
@@ -2696,6 +2755,7 @@ function openReset() {
 }
 
 function openRebuild() {
+  if (state.coachManaged) { toast(T('Your coach writes this plan. Tell your coach what to change.')); return; }
   track('rebuild_open');
   const p = state.profile;
   // start from the profile, but let the athlete change this week without changing their usual setup
@@ -3318,10 +3378,15 @@ async function viewNutrition(el) {
   const plan = state.plans.find((x) => x.weekId === isoWeekId(dayDate));
   const sess = plan?.sessions?.find((x) => x.day === dow);
   const trainingDay = sess ? sess.type !== 'rest' : (p.days || []).includes(dow);
-  const t = nutritionTargets(p, trainingDay);
+  const coachDay = await loadCoachDay(nutDay);
+  if (state.view !== 'nutrition') return;
+  const t = coachTargets(coachDay, nutritionTargets(p, trainingDay));
   const isToday = nutDay === dateKey();
+  // the coach's menu can be read up to a week ahead; without a coach there is nothing to see in the future
+  const isFuture = nutDay > dateKey(); const last = new Date(); last.setDate(last.getDate() + (state.coachManaged ? 7 : 0));
+  const noNext = nutDay >= dateKey(last);
   el.innerHTML = `
-    <div class="daynav"><button class="btn ghost sm" id="nPrev">‹</button><h3>${isToday ? T('Today') : dayDate.toLocaleDateString(localeTag(), { weekday: 'long', day: 'numeric', month: 'short' })}</h3><button class="btn ghost sm" id="nNext" ${isToday ? 'disabled style="visibility:hidden"' : ''}>›</button></div>
+    <div class="daynav"><button class="btn ghost sm" id="nPrev">‹</button><h3>${isToday ? T('Today') : dayDate.toLocaleDateString(localeTag(), { weekday: 'long', day: 'numeric', month: 'short' })}</h3><button class="btn ghost sm" id="nNext" ${noNext ? 'disabled style="visibility:hidden"' : ''}>›</button></div>
     <div class="card" id="nCard">
       <div style="display:flex;justify-content:space-between;align-items:center"><span class="badge ${trainingDay ? '' : 'rest'}">${trainingDay ? T('Training day') : T('Rest day')}${sess && sess.type !== 'rest' ? ' · ' + esc(sess.title) : ''}</span><span class="muted small">${n.goal === 'gain' ? T('Slow gain') : n.goal === 'lose' ? T('Slow loss') : T('Maintain')}</span></div>
       <div class="kcal"><b id="kcalLeft">–</b><span>${T('kcal left of')} ${t.kcal}</span></div>
@@ -3329,7 +3394,8 @@ async function viewNutrition(el) {
       <div class="macro" id="mC"><div class="lbl"><span>${T('Carbs')}</span><b><span class="v">0</span> / ${t.carbs} g</b></div><div class="bar"><i style="width:0%"></i></div></div>
       <div class="macro" id="mF"><div class="lbl"><span>${T('Fat')}</span><b><span class="v">0</span> / ${t.fat} g</b></div><div class="bar"><i style="width:0%"></i></div></div>
     </div>
-    <div class="card">
+    <div id="nMenu"></div>
+    <div class="card${isFuture ? ' hidden' : ''}">
       <h3>${T('Add a meal')}</h3>
       <div class="field" style="margin-top:10px"><input class="input" id="mealName" placeholder="${T('e.g. Chicken wrap and a banana')}"></div>
       <div class="grid4"><div><label>kcal</label><input class="input" id="mealK" type="number" inputmode="numeric"></div><div><label>${T('Protein')}</label><input class="input" id="mealP" type="number" inputmode="numeric"></div><div><label>${T('Carbs')}</label><input class="input" id="mealC" type="number" inputmode="numeric"></div><div><label>${T('Fat')}</label><input class="input" id="mealF" type="number" inputmode="numeric"></div></div>
@@ -3337,8 +3403,8 @@ async function viewNutrition(el) {
       <input type="file" id="mealFile" accept="image/*" capture="environment" class="hidden">
       <div id="recentWrap"></div>
     </div>
-    <div class="card"><h3>${T('Meals')}</h3><div id="mealList" class="muted small" style="margin-top:6px">${T('Loading…')}</div></div>
-    <p class="muted small" style="margin-top:14px">${T('Targets come from your profile (weight, height, age, sex), your weekly training volume and your goal. They shift up on training days. Update your weight in Log to keep them accurate.')}</p>`;
+    <div class="card${isFuture ? ' hidden' : ''}"><h3>${T('Meals')}</h3><div id="mealList" class="muted small" style="margin-top:6px">${T('Loading…')}</div></div>
+    <p class="muted small" style="margin-top:14px">${coachDay?.targets ? T('Your coach set the targets for this day.') : T('Targets come from your profile (weight, height, age, sex), your weekly training volume and your goal. They shift up on training days. Update your weight in Log to keep them accurate.')}</p>`;
   $('#nPrev').onclick = () => { const d = new Date(nutDay + 'T12:00:00'); d.setDate(d.getDate() - 1); nutDay = dateKey(d); navigate('nutrition'); };
   $('#nNext').onclick = () => { const d = new Date(nutDay + 'T12:00:00'); d.setDate(d.getDate() + 1); nutDay = dateKey(d); navigate('nutrition'); };
 
@@ -3377,6 +3443,10 @@ async function viewNutrition(el) {
     $('#kcalLeft').textContent = Math.max(0, t.kcal - sum.k) + (sum.k > t.kcal ? '' : '');
     if (sum.k > t.kcal) $('#kcalLeft').textContent = '+' + (sum.k - t.kcal);
     $('#kcalLeft').nextElementSibling.textContent = sum.k > t.kcal ? `${T('kcal over')} ${t.kcal}` : `${T('kcal left of')} ${t.kcal}`;
+    if (coachDay?.meals?.length) {
+      const w = $('#nMenu'); w.innerHTML = `<div class="card"><h3>${T("Coach's menu")}</h3></div>`;
+      w.firstElementChild.append(coachMenu(coachDay, doc.meals, isFuture ? null : async (m, on) => { doc.meals = doc.meals.filter((x) => x.menuId !== m.id); if (on) doc.meals.push({ id: Date.now().toString(36), menuId: m.id, name: m.name, kcal: m.kcal, protein: m.protein, carbs: m.carbs || 0, fat: m.fat || 0, at: new Date().toISOString() }); await persist(); render(); }));
+    }
     [['#mP', sum.p, t.protein], ['#mC', sum.c, t.carbs], ['#mF', sum.f, t.fat]].forEach(([id, v, tg]) => { const m = $(id); m.querySelector('.v').textContent = Math.round(v); m.querySelector('i').style.width = Math.min(100, (v / tg) * 100) + '%'; m.classList.toggle('over', v > tg * 1.15); });
     const list = $('#mealList');
     if (!doc.meals.length) { list.innerHTML = `<span class="muted">${T('Nothing logged yet.')}</span>`; return; }
@@ -3919,6 +3989,7 @@ function openAddTest(onDone) {
 
 /* ---------- backup weeks: quietly ask the AI again, at most every 40 minutes ---------- */
 async function upgradeBackupSoon() {
+  if (state.coachManaged) return;
   if (state.plan?.source !== 'template' || !planIsCurrent()) return;
   let last = 0; try { last = Number(localStorage.getItem('cadence.upgradeTry') || 0); } catch (_) {}
   if (Date.now() - last < 40 * 60000) return;
@@ -4370,7 +4441,7 @@ function viewProfile(el) {
     const b = ev.currentTarget; b.disabled = true;
     try {
       const uid = state.user.uid; const out = { exportedAt: new Date().toISOString(), user: (await db.doc('users/' + uid).get()).data() };
-      for (const c of ['plans', 'logs', 'reviews', 'nutrition', 'weights']) { const q = await db.collection('users/' + uid + '/' + c).get(); out[c] = q.docs.map((d) => ({ id: d.id, ...d.data() })); }
+      for (const c of ['plans', 'logs', 'reviews', 'nutrition', 'weights', 'coachDays']) { const q = await db.collection('users/' + uid + '/' + c).get(); out[c] = q.docs.map((d) => ({ id: d.id, ...d.data() })); }
       delete out.user?.calToken;
       const blob = new Blob([JSON.stringify(out, null, 2)], { type: 'application/json' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'cadence-export-' + dateKey() + '.json'; a.click(); toast(T('Export ready'));
     } catch (e) { toast(T('Export failed.')); }

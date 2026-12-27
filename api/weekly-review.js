@@ -1,6 +1,7 @@
 // POST /api/weekly-review — closes the given week: feedback on what was logged + the plan for the following week
 import { sameKind } from './_garmin.js';
 import { coachCheck, logAiCall } from './_lib.js';
+import { coachManaged, isCoachManaged } from './_coach.js';
 import { requireUser, guestAllowed, db, callModel, weekId, weekIdOffset, mondayOf, DAY_NAMES, planRules, planShape, athleteBlock, validatePlan, checkLimit, nutritionTargets, sessionKey, trainingHistoryBlock, templatePlan, lastLoads, applyProgression, liftHistory, applyTests, applyWhy, testSummary, logProblem } from './_lib.js';
 
 export { reviewWeek };
@@ -16,6 +17,7 @@ export default async function handler(req, res) {
   const userDoc = await db().doc(`users/${uid}`).get();
   const profile = userDoc.data()?.profile;
   if (!profile) return res.status(400).json({ error: 'Complete your profile first' });
+  if (isCoachManaged(userDoc.data())) return res.status(409).json({ error: 'Your coach reviews your week and writes the next one.' });
   const wk = (req.body && req.body.weekId) || weekId();
   // The app closes a finished week by itself on open; if the Monday job (or another device) already did, hand back that result instead of a second review
   if (req.body && req.body.auto) {
@@ -37,6 +39,7 @@ export default async function handler(req, res) {
 }
 
 async function reviewWeek(uid, profile, reviewWeek, started = Date.now()) {
+  if (await coachManaged(uid)) return { error: 'This plan is written by the athlete\'s coach' };
   const planDoc = await db().doc(`users/${uid}/plans/${reviewWeek}`).get();
   if (!planDoc.exists) return { error: 'No plan found for that week' };
   const plan = planDoc.data();

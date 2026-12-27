@@ -1,5 +1,6 @@
 // POST /api/generate-plan — builds a weekly plan from the user's profile (first plan, or a rebuild)
 import { requireUser, guestAllowed, db, callModel, weekId, validatePlan, checkLimit, templatePlan, lastLoads, applyProgression, liftHistory, applyTests, applyWhy, trainingHistoryBlock, logProblem, recentBlock, coachCheck, planSystem, planUser, keepPastDays, logAiCall } from './_lib.js';
+import { isCoachManaged } from './_coach.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'POST only' });
@@ -12,6 +13,8 @@ export default async function handler(req, res) {
   if (!process.env.OPENROUTER_API_KEY && !process.env.GEMINI_API_KEY) return res.status(503).json({ error: 'Plan generation is not configured yet' });
 
   const body = req.body || {};
+  // Coach mode: this athlete's personal coach writes the plan, so nothing here may overwrite it
+  if (isCoachManaged(snap.data())) return body.upgrade ? res.status(200).json({ upgraded: false, reason: 'coach managed' }) : res.status(409).json({ error: 'Your coach writes this plan. Ask your coach for a change.' });
   // Quiet retry of a backup week: never saves a template, never counts against rebuilds
   if (body.upgrade) {
     if (!(await checkLimit(user.uid, 'upgrade', 30, 60))) return res.status(200).json({ upgraded: false, reason: 'limit' });
@@ -101,7 +104,9 @@ export async function upgradeBackupWeek(uid, { deadlineMs = 50000 } = {}) {
   const ref = db().doc(`users/${uid}/plans/${id}`);
   const cur = await ref.get();
   if (!cur.exists || cur.data().source !== 'template') return { upgraded: false, reason: 'not a backup week' };
-  const profile = (await db().doc(`users/${uid}`).get()).data()?.profile;
+  const userData = (await db().doc(`users/${uid}`).get()).data();
+  if (isCoachManaged(userData)) return { upgraded: false, reason: 'coach managed' };
+  const profile = userData?.profile;
   if (!profile) return { upgraded: false, reason: 'no profile' };
   if (cur.data().weekNote) profile.weekNote = cur.data().weekNote;
   profile.weekNumber = (await db().collection(`users/${uid}/plans`).get()).size;
