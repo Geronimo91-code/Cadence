@@ -8,7 +8,7 @@
 // personal Garmin link (garminAuth/{uid} — admin-only, so that is the owner).
 import crypto from 'node:crypto';
 import { db, weekId, weekIdOffset, sessionKey, DAY_NAMES } from './_lib.js';
-import { coachManaged, placeOf, dateOf, setSession, moveSession, removeSession, setWeek, logSession, setDay, readDay, logMeal } from './_coach.js';
+import { coachManaged, placeOf, dateOf, setSession, moveSession, removeSession, setWeek, logSession, setDay, readDay, logMeal, readTests, logTest } from './_coach.js';
 import { garminSync, garminActivity, garminHeartRate } from './_garmin.js';
 
 const TZ = 'Europe/Brussels';
@@ -251,6 +251,10 @@ TOOLS.push(
     annotations: { ...WRITE, idempotentHint: false },
   },
 );
+TOOLS.push(
+  { name: 'fitness_tests', description: "All of Melih's fitness test results in Yosh (10 m and 30 m sprint, standing broad jump, 5-10-5, Yo-Yo IR1), oldest first, with units and which direction is better. To schedule a test, add its exact `name` as an exercise in a session: the app then shows a result field.", inputSchema: { type: 'object', properties: {} }, annotations: { readOnlyHint: true } },
+  { name: 'log_test', description: 'Save one fitness test result Melih states. Logging the same test and day again replaces it.', inputSchema: { type: 'object', properties: { date: { type: 'string', description: 'YYYY-MM-DD.' }, key: { type: 'string', enum: ['sprint10', 'sprint30', 'broad', 'agility', 'yoyo'] }, value: { type: 'number', description: 'Seconds for sprints and 5-10-5, cm for broad jump, metres for Yo-Yo.' } }, required: ['date', 'key', 'value'] }, annotations: WRITE },
+);
 
 const RUN = {
   async garmin_daily(uid, a) {
@@ -365,6 +369,8 @@ const RUN = {
   day_plan: (uid, a) => readDay(uid, a.date || today()),
   set_day: (uid, a) => setDay(uid, a),
   log_meal: (uid, a) => logMeal(uid, a, today()),
+  fitness_tests: (uid) => readTests(uid),
+  log_test: (uid, a) => logTest(uid, a, today()),
 };
 
 // ---------------- JSON-RPC ----------------
@@ -378,7 +384,7 @@ async function answer(msg) {
   if (method.startsWith('notifications/')) return null;
   if (method === 'initialize') {
     const v = VERSIONS.includes(params.protocolVersion) ? params.protocolVersion : VERSIONS[0];
-    return ok(id, { protocolVersion: v, capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'yosh', title: 'Yosh', version: '1.0.0' }, instructions: "Melih's personal training data from Yosh: Garmin sleep/HRV/readiness, logged sessions, the week plan, weight and meals. In coach mode the plan here is his only training plan: change single sessions with set_session / move_session / remove_session, log what he did with log_session, and write each day's menu with set_day. All times are Europe/Brussels." });
+    return ok(id, { protocolVersion: v, capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'yosh', title: 'Yosh', version: '2.0.0' }, instructions: "Melih's personal training data from Yosh: Garmin sleep/HRV/readiness, logged sessions, the week plan, weight and meals. In coach mode the plan here is his only training plan: change single sessions with set_session / move_session / remove_session, log what he did with log_session, and write each day's menu with set_day. All times are Europe/Brussels." });
   }
   if (method === 'ping') return ok(id, {});
   if (method === 'tools/list') return ok(id, { tools: TOOLS });

@@ -2,7 +2,7 @@
 // personal coach (Claude, through the MCP connector in _mcp.js). Yosh's own plan writers — first week, rebuild,
 // backup upgrade, week close, Garmin easing — leave that account alone. Everyone else is unaffected.
 // This file holds the edits themselves: one session at a time, so a change never regenerates the week.
-import { db, weekId, mondayOf, validatePlan, sessionKey, canonicalExercise, DAY_NAMES } from './_lib.js';
+import { db, weekId, mondayOf, validatePlan, sessionKey, canonicalExercise, FITNESS_TESTS, DAY_NAMES } from './_lib.js';
 
 export const isCoachManaged = (userData) => !!(userData && userData.coachManaged === true);
 export async function coachManaged(uid) { return isCoachManaged((await db().doc(`users/${uid}`).get()).data()); }
@@ -31,11 +31,16 @@ export function cleanSession(input, base = null) {
   if (merged.timeOfDay && !TIMES.includes(merged.timeOfDay)) throw bad(`timeOfDay must be one of ${TIMES.join(', ')}.`);
   const list = Array.isArray(merged.exercises) ? merged.exercises.filter((x) => String(x?.name || '').trim()) : [];
   const s = validatePlan({ sessions: [{ ...merged, day: 0, slot: 0, exercises: list }] }).sessions.find((x) => x.day === 0);
-  s.exercises.forEach((x, i) => { x.load = String(list[i].load ?? '').trim().slice(0, 80); if (list[i].test) x.test = list[i].test; });
+  s.exercises.forEach((x, i) => { x.load = String(list[i].load ?? '').trim().slice(0, 80); 
+    // a fitness test keeps its own name and key, so the app shows a result field and tracks it over time
+    const key = testKey(list[i].test || list[i].name); if (key) { x.test = key; x.name = FITNESS_TESTS[key].name; }
+  });
   s.title = s.title.trim().slice(0, 80);
   if (!(s.durationMin > 0 && s.durationMin <= 600)) throw bad('durationMin must be between 1 and 600.');
   return s;
 }
+
+const testKey = (v) => Object.keys(FITNESS_TESTS).find((k) => k === v || FITNESS_TESTS[k].name.toLowerCase() === String(v || '').trim().toLowerCase()) || null;
 
 export function fillWeek(sessions) {
   const out = sessions.filter((s) => s.type !== 'rest' || !sessions.some((x) => x.day === s.day && x.type !== 'rest'));
@@ -281,4 +286,22 @@ export async function logMeal(uid, a, todayDate) {
     tx.set(ref, { date: a.date, meals, updatedAt: new Date().toISOString() }, { merge: true });
     return { saved: true, date: a.date, meal, dayTotals: { kcal: meals.reduce((t, m) => t + (m.kcal || 0), 0), protein: meals.reduce((t, m) => t + (m.protein || 0), 0) } };
   });
+}
+
+// ---- fitness tests (users/{uid}/tests), the same records the app's own result fields write ----
+export async function readTests(uid) {
+  const q = await db().collection(`users/${uid}/tests`).orderBy('at').limit(300).get();
+  const by = {};
+  for (const d of q.docs) { const t = d.data(); (by[t.key] = by[t.key] || []).push({ value: t.value, date: String(t.at).slice(0, 10) }); }
+  return { tests: Object.entries(FITNESS_TESTS).map(([key, t]) => ({ key, name: t.name, unit: t.unit, better: t.better, results: by[key] || [] })) };
+}
+export async function logTest(uid, a, todayDate) {
+  const { wk } = placeOf(a.date);
+  if (a.date > todayDate) throw bad('That day has not happened yet.');
+  const t = FITNESS_TESTS[a.key];
+  if (!t) throw bad(`key must be one of ${Object.keys(FITNESS_TESTS).join(', ')}.`);
+  const value = Number(a.value);
+  if (!(value > 0 && value < 5000)) throw bad(`value must be a number in ${t.unit}.`);
+  await db().doc(`users/${uid}/tests/coach-${a.date}-${a.key}`).set({ key: a.key, value, unit: t.unit, at: `${a.date}T12:00:00.000Z`, weekId: wk, manual: true });
+  return { saved: true, date: a.date, test: t.name, value, unit: t.unit };
 }
