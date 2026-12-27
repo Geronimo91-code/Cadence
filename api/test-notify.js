@@ -1,11 +1,20 @@
-// POST /api/test-notify — sends one push to the caller's own subscription, with a specific reason when it can't.
+// POST /api/test-notify { action? } — action 'coachNow' / 'coachConnect' wakes a coach-managed user's own coach (here because of the 12-function cap);
+// without an action it sends one push to the caller's own subscription, with a specific reason when it can't.
 import webpush from 'web-push';
 import { requireUser, db } from './_lib.js';
+import { callCoach, connectCoach } from './_coach.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'POST only' });
   const user = await requireUser(req, res);
   if (!user) return;
+  const action = req.body?.action;
+  if (action === 'coachNow' || action === 'coachConnect') {
+    try { return res.status(200).json(action === 'coachNow' ? await callCoach(user.uid) : await connectCoach(user.uid, req.body)); } catch (e) {
+      if (!e.input) console.error('coach', e.message);
+      return res.status(400).json({ error: String(e.message || 'Could not start your coach.').slice(0, 160) });
+    }
+  }
   if (!process.env.VAPID_PUBLIC_KEY || !process.env.VAPID_PRIVATE_KEY || !process.env.VAPID_SUBJECT) {
     return res.status(503).json({ error: 'Push is not configured on the server yet (VAPID keys missing in Vercel).' });
   }

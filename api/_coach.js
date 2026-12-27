@@ -281,7 +281,7 @@ export async function readDay(uid, date) {
   const inbox = f.exists ? f.data() : {}; const doneIds = Object.keys(inbox.done || {}).filter((k) => inbox.done[k]);
   const eaten = (n.exists && n.data().meals) || [];
   const sum = (k) => Math.round(eaten.reduce((t, m) => t + (Number(m[k]) || 0), 0));
-  return { date, menu: d.exists ? d.data() : null, tasksDone: ((d.exists && d.data().tasks) || []).filter((t) => doneIds.includes(t.id)).map((t) => t.text), checkIn: inbox.checkIn || null, messages: inbox.messages || [], eaten: eaten.map((m) => ({ name: m.name, kcal: m.kcal, protein: m.protein, fromMenu: m.menuId || undefined })), eatenTotals: { kcal: sum('kcal'), protein: sum('protein'), carbs: sum('carbs'), fat: sum('fat') } };
+  return { date, menu: d.exists ? d.data() : null, tasksDone: ((d.exists && d.data().tasks) || []).filter((t) => doneIds.includes(t.id)).map((t) => t.text), checkIn: inbox.checkIn || null, messages: inbox.messages || [], newMessages: (inbox.messages || []).filter((m) => !inbox.answeredAt || m.at > inbox.answeredAt), eaten: eaten.map((m) => ({ name: m.name, kcal: m.kcal, protein: m.protein, fromMenu: m.menuId || undefined })), eatenTotals: { kcal: sum('kcal'), protein: sum('protein'), carbs: sum('carbs'), fat: sum('fat') } };
 }
 export async function logMeal(uid, a, todayDate) {
   placeOf(a.date);
@@ -321,6 +321,11 @@ export async function notify(uid, a) {
   if (!title) throw bad('title is required.');
   await needCoachMode(uid);
   const at = new Date().toISOString();
+  // which of his messages this push answers, so the next check does not act on them again
+  if (a.answered && !Number.isNaN(Date.parse(a.answered))) {
+    const read = new Date(a.answered).toISOString(), day = new Date(a.answered).toLocaleDateString('sv-SE', { timeZone: 'Europe/Brussels' });
+    await db().doc(`users/${uid}/coachInbox/${day}`).set({ answeredAt: read }, { merge: true });
+  }
   await db().collection(`users/${uid}/coachMessages`).add({ title, body, at });
   const { VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT } = process.env;
   if (!VAPID_PUBLIC_KEY || !VAPID_PRIVATE_KEY || !VAPID_SUBJECT) return { sent: false, reason: 'Push is not configured on the Yosh server.' };
@@ -343,4 +348,35 @@ export async function setCoach(uid, a) {
   if (Object.keys(patch).length) await db().doc(`users/${uid}`).set(patch, { merge: true });
   const u = (await db().doc(`users/${uid}`).get()).data() || {};
   return { coachManaged: isCoachManaged(u), name: u.coachName || null, targetKg: u.coachTargetKg || null, goals: u.coachGoals || [], remindersOnPhone: (await db().doc(`users/${uid}/push/main`).get()).exists };
+}
+
+// ---- "read it now": Yosh starts his own Claude scheduled task through its API trigger ----
+// URL and token are his own, saved per user; the token can only start that one task.
+const FIRE_URL = /^https:\/\/api\.anthropic\.com\/v1\/claude_code\/routines\/[\w-]+\/fire$/;
+const fireRef = (uid) => db().doc(`users/${uid}/push/coachFire`);
+export async function connectCoach(uid, a) {
+  await needCoachMode(uid);
+  const url = String(a.url || '').trim(), token = String(a.token || '').trim();
+  if (!FIRE_URL.test(url)) throw bad('That is not a Fire URL. Copy it from the task in Claude.');
+  if (!/^sk-ant-oat[\w-]{20,300}$/.test(token)) throw bad('That is not a task token. It starts with sk-ant-oat.');
+  await fireRef(uid).set({ url, token, savedAt: new Date().toISOString() });
+  return { connected: true };
+}
+export async function callCoach(uid) {
+  await needCoachMode(uid);
+  const f = await fireRef(uid).get();
+  if (!f.exists) return { connected: false };
+  const { url, token, lastAt } = f.data();
+  if (!token || !FIRE_URL.test(url)) return { connected: false };
+  if (lastAt && Date.now() - Date.parse(lastAt) < 2 * 60e3) throw bad('Your coach is already reading. Give it two minutes.');
+  await fireRef(uid).set({ lastAt: new Date().toISOString() }, { merge: true });
+  const undo = () => fireRef(uid).set({ lastAt: null }, { merge: true });
+  let r;
+  try {
+    r = await fetch(url, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'anthropic-version': '2023-06-01', 'anthropic-beta': 'experimental-cc-routine-2026-04-01', 'content-type': 'application/json' }, body: JSON.stringify({ text: 'YOSH_READ_NOW: he pressed "Read it now" in Yosh.' }), signal: AbortSignal.timeout(15000) });
+  } catch (_) { throw bad('Could not reach your coach. Try again in a minute.'); }
+  if (r.ok) return { connected: true, started: true };
+  await undo();
+  if (r.status === 401 || r.status === 404) { await fireRef(uid).set({ url: null, token: null }); return { connected: false }; }
+  throw bad(r.status === 429 ? 'Too many requests this hour. Your coach reads it at the next check-in.' : 'Could not start your coach. Try again in a minute.');
 }

@@ -234,7 +234,7 @@ TOOLS.push(
   },
   {
     name: 'day_plan',
-    description: "One day's coach menu (meals with times, kcal and protein), calorie and macro targets and coach note, next to what Melih did: meals eaten, tasks ticked, his check-in (energy 1–5, pain 0–10) and the messages he wrote to his coach in the app.",
+    description: "One day's coach menu (meals with times, kcal and protein), calorie and macro targets and coach note, next to what Melih did: meals eaten, tasks ticked, his check-in (energy 1–5, pain 0–10) and the messages he wrote to his coach in the app. `newMessages` are the ones nobody has answered yet: act on those only, then pass the newest one's `at` as `answered` in notify.",
     inputSchema: { type: 'object', properties: { date: { type: 'string', description: 'YYYY-MM-DD (Brussels), default today.' } } }, annotations: { readOnlyHint: true },
   },
   {
@@ -258,7 +258,7 @@ TOOLS.push(
 );
 TOOLS.push({
   name: 'notify', description: 'Send Melih a push notification from the Yosh app now; tapping it opens Yosh. Keep it short: the details live on his Yosh screen. If `sent` is false, use another way to reach him and pass on the reason.',
-  inputSchema: { type: 'object', properties: { title: { type: 'string', description: 'Up to about 40 characters, with one emoji.' }, body: { type: 'string', description: 'One or two short lines, up to about 120 characters.' }, view: { type: 'string', enum: ['today', 'plan', 'nutrition', 'log'], description: 'Screen to open (default today).' } }, required: ['title', 'body'] },
+  inputSchema: { type: 'object', properties: { title: { type: 'string', description: 'Up to about 40 characters, with one emoji.' }, body: { type: 'string', description: 'One or two short lines, up to about 120 characters.' }, view: { type: 'string', enum: ['today', 'plan', 'nutrition', 'log'], description: 'Screen to open (default today).' }, answered: { type: 'string', description: 'When this push follows on messages he wrote in Yosh: the `at` of the newest message you acted on. It marks them as answered.' } }, required: ['title', 'body'] },
   annotations: { ...WRITE, idempotentHint: false },
 });
 

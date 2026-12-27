@@ -2433,22 +2433,38 @@ async function viewCoachToday(el) {
       <p class="muted small ct-l">${T('Energy')}</p><div class="ct-faces">${['😫', '😕', '😐', '🙂', '💪'].map((f, i) => `<button type="button" data-e="${i + 1}" aria-label="${T('Energy')} ${i + 1}" aria-pressed="${ci.energy === i + 1}">${f}</button>`).join('')}</div>
       <p class="muted small ct-l">${T('Pain')} <b id="ctPainV">${ci.pain ?? 0}</b> / 10</p><input type="range" min="0" max="10" value="${ci.pain ?? 0}" id="ctPain" aria-label="${T('Pain')}">
       <div class="ct-send"><input class="input" id="ctKg" type="number" inputmode="decimal" step="0.1" placeholder="kg" aria-label="${T('Weight')}"><input class="input" id="ctMsg" maxlength="500" placeholder="${T('Write to {x}').replace('{x}', name)}"><button type="button" class="btn" id="ctSend">${T('Send')}</button></div>
+      <button type="button" class="btn ghost" id="ctNow" style="width:100%;margin-top:8px">${T('Read it now')}</button><div id="ctLink"></div>
       ${inbox.messages.length ? `<ul class="ct-msgs">${inbox.messages.slice(-3).map((m) => `<li>${esc(m.text)}</li>`).join('')}</ul>` : ''}<p class="muted small">${T('Your coach reads this at the next check-in and answers here.')}</p>`, 'card');
     let energy = ci.energy || null;
     $$('[data-e]', chk).forEach((b) => { b.onclick = () => { energy = Number(b.dataset.e); $$('[data-e]', chk).forEach((x) => x.setAttribute('aria-pressed', String(x === b))); }; });
     $('#ctPain', chk).oninput = (ev) => { $('#ctPainV', chk).textContent = ev.target.value; };
-    $('#ctSend', chk).onclick = async (ev) => {
+    const sendCheckIn = async () => {
       const kg = Math.round(Number(String($('#ctKg', chk).value).replace(',', '.')) * 10) / 10, text = $('#ctMsg', chk).value.trim();
-      if (kg && (kg < 35 || kg > 200)) { toast(T('Check the weight.')); return; }
-      ev.currentTarget.disabled = true;
+      if (kg && (kg < 35 || kg > 200)) { toast(T('Check the weight.')); return false; }
       const at = new Date().toISOString();
       try {
         if (kg) { await db.collection(base + '/weights').add({ kg, at }); weights.unshift({ kg, at }); }
         const checkIn = { ...(energy ? { energy } : {}), pain: Number($('#ctPain', chk).value), at };
         const messages = text ? [...inbox.messages, { text, at }].slice(-20) : inbox.messages;
-        await saveInbox({ checkIn, messages }); inbox.checkIn = checkIn; inbox.messages = messages; toast(T('Sent to your coach'));
-      } catch (_) { toast(T('Could not save. Check your connection.')); }
-      paint();
+        await saveInbox({ checkIn, messages }); inbox.checkIn = checkIn; inbox.messages = messages; return true;
+      } catch (_) { toast(T('Could not save. Check your connection.')); return false; }
+    };
+    $('#ctSend', chk).onclick = async (ev) => { ev.currentTarget.disabled = true; if (await sendCheckIn()) toast(T('Sent to your coach')); paint(); };
+    // "read it now": start the coach straight away instead of waiting for the next check-in
+    $('#ctNow', chk).onclick = async (ev) => {
+      const b = ev.currentTarget; b.disabled = true;
+      try {
+        if (($('#ctKg', chk).value || $('#ctMsg', chk).value.trim() || energy !== (ci.energy || null)) && !(await sendCheckIn())) return;
+        $('#ctKg', chk).value = ''; $('#ctMsg', chk).value = '';
+        const r = await api('/api/test-notify', { action: 'coachNow' }, { timeoutMs: 25000 });
+        if (r.connected) { toast(T('Your coach is reading. The answer comes as a notification.')); paint(); return; }
+        $('#ctLink', chk).innerHTML = `<p class="muted small" style="margin-top:12px">${T('One-time setup: in Claude, open the lunch task, Edit, Trigger, +, API. Paste its Fire URL and token here.')}</p><input class="input" id="ctUrl" placeholder="Fire URL" aria-label="Fire URL" autocomplete="off"><input class="input" id="ctTok" type="password" placeholder="Token" aria-label="Token" autocomplete="off" style="margin-top:8px"><button type="button" class="btn" id="ctLinkGo" style="margin-top:8px">${T('Connect')}</button>`;
+        $('#ctLinkGo', chk).onclick = async (e2) => {
+          const go = e2.currentTarget; go.disabled = true;
+          try { await api('/api/test-notify', { action: 'coachConnect', url: $('#ctUrl', chk).value.trim(), token: $('#ctTok', chk).value.trim() }, { timeoutMs: 25000 }); $('#ctLink', chk).innerHTML = ''; toast(T('Connected. Press "Read it now".')); } catch (e) { toast(T(e.message || 'Could not save. Check your connection.')); }
+          go.disabled = false;
+        };
+      } catch (e) { toast(T(e.message || 'Could not save. Check your connection.')); } finally { b.disabled = false; }
     };
     // 5. weight against the goal
     if (weights.length) {
