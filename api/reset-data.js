@@ -4,7 +4,7 @@ import { requireUser, db, getAdmin } from './_lib.js';
 
 const GROUPS = {
   training: ['plans', 'logs', 'reviews'],
-  nutrition: ['nutrition', 'weights', 'coachDays'],
+  nutrition: ['nutrition', 'weights', 'coachDays', 'coachInbox'],
 };
 
 export default async function handler(req, res) {

@@ -8,7 +8,7 @@
 // personal Garmin link (garminAuth/{uid} — admin-only, so that is the owner).
 import crypto from 'node:crypto';
 import { db, weekId, weekIdOffset, sessionKey, DAY_NAMES } from './_lib.js';
-import { coachManaged, placeOf, dateOf, setSession, moveSession, removeSession, setWeek, logSession, setDay, readDay, logMeal, readTests, logTest } from './_coach.js';
+import { coachManaged, placeOf, dateOf, setSession, moveSession, removeSession, setWeek, logSession, setDay, readDay, logMeal, readTests, logTest, notify, setCoach } from './_coach.js';
 import { garminSync, garminActivity, garminHeartRate } from './_garmin.js';
 
 const TZ = 'Europe/Brussels';
@@ -199,8 +199,8 @@ const WRITE = { readOnlyHint: false, destructiveHint: false, idempotentHint: tru
 TOOLS.push(
   {
     name: 'coach_mode',
-    description: "Whether Melih's plan is coach-managed. On: only these tools (and Melih himself in the app) change his plan, and Yosh never generates, rebuilds, eases or closes his week. Off: Yosh plans his weeks itself again. Call without `on` to read it. Affects only his account.",
-    inputSchema: { type: 'object', properties: { on: { type: 'boolean' } } }, annotations: WRITE,
+    description: "Whether Melih's plan is coach-managed. On: only these tools (and Melih himself in the app) change his plan, and Yosh never generates, rebuilds, eases or closes his week. Off: Yosh plans his weeks itself again. Call without arguments to read it (also says whether reminders are on on his phone). `name`, `goals` and `targetKg` fill the header of his coach screen. Affects only his account.",
+    inputSchema: { type: 'object', properties: { on: { type: 'boolean' }, name: { type: 'string' }, targetKg: { type: 'number' }, goals: { type: 'array', maxItems: 3, items: { type: 'object', properties: { name: { type: 'string' }, date: { type: 'string', description: 'YYYY-MM-DD.' } }, required: ['name', 'date'] } } } }, annotations: WRITE,
   },
   {
     name: 'set_session',
@@ -234,7 +234,7 @@ TOOLS.push(
   },
   {
     name: 'day_plan',
-    description: "One day's coach menu (meals with times, kcal and protein), calorie and macro targets and coach note, next to what Melih actually logged as eaten that day.",
+    description: "One day's coach menu (meals with times, kcal and protein), calorie and macro targets and coach note, next to what Melih did: meals eaten, tasks ticked, his check-in (energy 1–5, pain 0–10) and the messages he wrote to his coach in the app.",
     inputSchema: { type: 'object', properties: { date: { type: 'string', description: 'YYYY-MM-DD (Brussels), default today.' } } }, annotations: { readOnlyHint: true },
   },
   {
@@ -242,7 +242,8 @@ TOOLS.push(
     description: "Write one day's menu, targets or note; it shows on Yosh's Today and Nutrition screens, where he ticks meals off as eaten. Fields you leave out stay. `meals` replaces the day's whole menu, so send all of them.",
     inputSchema: { type: 'object', properties: { date: { type: 'string', description: 'YYYY-MM-DD.' }, kcal: { type: 'integer', description: 'Target for the day.' }, protein: { type: 'integer', description: 'Target, g.' }, carbs: { type: 'integer', description: 'Target, g (worked out from kcal if left out).' }, fat: { type: 'integer', description: 'Target, g (default 65).' },
       meals: { type: 'array', maxItems: 8, items: { type: 'object', properties: { time: { type: 'string', description: 'HH:MM.' }, name: { type: 'string', description: 'What to eat, with amounts.' }, kcal: { type: 'integer' }, protein: { type: 'integer' }, carbs: { type: 'integer' }, fat: { type: 'integer' } }, required: ['name', 'kcal', 'protein'] } },
-      note: { type: 'string', description: 'One to three short sentences from the coach for this day.' } }, required: ['date'] }, annotations: WRITE,
+      tasks: { type: 'array', maxItems: 12, description: "The rest of his day, shown on the same timeline with a tick box: walk, water, deliveries, calls, screens off, bedtime. Training and meals appear by themselves, so do not repeat them. Replaces the day's list.", items: { type: 'object', properties: { time: { type: 'string', description: 'HH:MM, or leave out for any time.' }, icon: { type: 'string', description: 'One emoji.' }, text: { type: 'string', description: 'Up to about 8 words.' } }, required: ['text'] } },
+      note: { type: 'string', description: 'The one thing that matters today, one or two short sentences. It is the headline of his screen.' } }, required: ['date'] }, annotations: WRITE,
   },
   {
     name: 'log_meal',
@@ -255,6 +256,11 @@ TOOLS.push(
   { name: 'fitness_tests', description: "All of Melih's fitness test results in Yosh (10 m and 30 m sprint, standing broad jump, 5-10-5, Yo-Yo IR1), oldest first, with units and which direction is better. To schedule a test, add its exact `name` as an exercise in a session: the app then shows a result field.", inputSchema: { type: 'object', properties: {} }, annotations: { readOnlyHint: true } },
   { name: 'log_test', description: 'Save one fitness test result Melih states. Logging the same test and day again replaces it.', inputSchema: { type: 'object', properties: { date: { type: 'string', description: 'YYYY-MM-DD.' }, key: { type: 'string', enum: ['sprint10', 'sprint30', 'broad', 'agility', 'yoyo'] }, value: { type: 'number', description: 'Seconds for sprints and 5-10-5, cm for broad jump, metres for Yo-Yo.' } }, required: ['date', 'key', 'value'] }, annotations: WRITE },
 );
+TOOLS.push({
+  name: 'notify', description: 'Send Melih a push notification from the Yosh app now; tapping it opens Yosh. Keep it short: the details live on his Yosh screen. If `sent` is false, use another way to reach him and pass on the reason.',
+  inputSchema: { type: 'object', properties: { title: { type: 'string', description: 'Up to about 40 characters, with one emoji.' }, body: { type: 'string', description: 'One or two short lines, up to about 120 characters.' }, view: { type: 'string', enum: ['today', 'plan', 'nutrition', 'log'], description: 'Screen to open (default today).' } }, required: ['title', 'body'] },
+  annotations: { ...WRITE, idempotentHint: false },
+});
 
 const RUN = {
   async garmin_daily(uid, a) {
@@ -357,10 +363,7 @@ const RUN = {
     if (r.connected === false) return { ok: false, error: 'Garmin is not connected in Yosh.' };
     return { ok: !r.error, activities: r.activities ?? null, days: r.days ?? null, error: r.error || undefined };
   },
-  async coach_mode(uid, a) {
-    if (typeof a.on === 'boolean') await db().doc(`users/${uid}`).set({ coachManaged: a.on }, { merge: true });
-    return { coachManaged: await coachManaged(uid) };
-  },
+  coach_mode: (uid, a) => setCoach(uid, a),
   set_session: (uid, a) => setSession(uid, a),
   move_session: (uid, a) => moveSession(uid, a),
   remove_session: (uid, a) => removeSession(uid, a),
@@ -370,6 +373,7 @@ const RUN = {
   set_day: (uid, a) => setDay(uid, a),
   log_meal: (uid, a) => logMeal(uid, a, today()),
   fitness_tests: (uid) => readTests(uid),
+  notify: (uid, a) => notify(uid, a),
   log_test: (uid, a) => logTest(uid, a, today()),
 };
 

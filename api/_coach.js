@@ -2,6 +2,7 @@
 // personal coach (Claude, through the MCP connector in _mcp.js). Yosh's own plan writers — first week, rebuild,
 // backup upgrade, week close, Garmin easing — leave that account alone. Everyone else is unaffected.
 // This file holds the edits themselves: one session at a time, so a change never regenerates the week.
+import webpush from 'web-push';
 import { db, weekId, mondayOf, validatePlan, sessionKey, canonicalExercise, FITNESS_TESTS, DAY_NAMES } from './_lib.js';
 
 export const isCoachManaged = (userData) => !!(userData && userData.coachManaged === true);
@@ -245,6 +246,13 @@ export function cleanMeal(m, i) {
 export function dayDoc(a, old = {}) {
   const out = { ...old, date: a.date };
   if (Array.isArray(a.meals)) out.meals = a.meals.slice(0, 8).map(cleanMeal).sort((x, y) => String(x.time || '99').localeCompare(String(y.time || '99'))).map((m, i) => ({ ...m, id: 'm' + i }));
+  if (Array.isArray(a.tasks)) out.tasks = a.tasks.slice(0, 12).map((x) => {
+    const text = String(x?.text || '').trim().slice(0, 140);
+    if (!text) throw bad('Every task needs a text.');
+    if (x.time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(x.time)) throw bad('Task times are HH:MM.');
+    // the id comes from the words, so a task he already ticked stays ticked when the coach rewrites the list
+    return { id: 't' + [...text].reduce((h, c) => (h * 31 + c.codePointAt(0)) >>> 0, 7).toString(36), time: x.time || null, icon: String(x.icon || '').slice(0, 8), text };
+  });
   if (typeof a.note === 'string') out.note = a.note.trim().slice(0, 600);
   const t = { kcal: num(a.kcal, 1200, 6000), protein: num(a.protein, 40, 350), carbs: num(a.carbs, 20, 900), fat: num(a.fat, 20, 250) };
   if (t.kcal || t.protein || t.carbs || t.fat) {
@@ -269,10 +277,11 @@ export async function setDay(uid, a) {
 }
 export async function readDay(uid, date) {
   placeOf(date);
-  const [d, n] = await Promise.all([dayRef(uid, date).get(), db().doc(`users/${uid}/nutrition/${date}`).get()]);
+  const [d, n, f] = await Promise.all([dayRef(uid, date).get(), db().doc(`users/${uid}/nutrition/${date}`).get(), db().doc(`users/${uid}/coachInbox/${date}`).get()]);
+  const inbox = f.exists ? f.data() : {}; const doneIds = Object.keys(inbox.done || {}).filter((k) => inbox.done[k]);
   const eaten = (n.exists && n.data().meals) || [];
   const sum = (k) => Math.round(eaten.reduce((t, m) => t + (Number(m[k]) || 0), 0));
-  return { date, menu: d.exists ? d.data() : null, eaten: eaten.map((m) => ({ name: m.name, kcal: m.kcal, protein: m.protein, fromMenu: m.menuId || undefined })), eatenTotals: { kcal: sum('kcal'), protein: sum('protein'), carbs: sum('carbs'), fat: sum('fat') } };
+  return { date, menu: d.exists ? d.data() : null, tasksDone: ((d.exists && d.data().tasks) || []).filter((t) => doneIds.includes(t.id)).map((t) => t.text), checkIn: inbox.checkIn || null, messages: inbox.messages || [], eaten: eaten.map((m) => ({ name: m.name, kcal: m.kcal, protein: m.protein, fromMenu: m.menuId || undefined })), eatenTotals: { kcal: sum('kcal'), protein: sum('protein'), carbs: sum('carbs'), fat: sum('fat') } };
 }
 export async function logMeal(uid, a, todayDate) {
   placeOf(a.date);
@@ -304,4 +313,34 @@ export async function logTest(uid, a, todayDate) {
   if (!(value > 0 && value < 5000)) throw bad(`value must be a number in ${t.unit}.`);
   await db().doc(`users/${uid}/tests/coach-${a.date}-${a.key}`).set({ key: a.key, value, unit: t.unit, at: `${a.date}T12:00:00.000Z`, weekId: wk, manual: true });
   return { saved: true, date: a.date, test: t.name, value, unit: t.unit };
+}
+
+// ---- a push from the coach, sent through Yosh itself: tapping it opens the app ----
+export async function notify(uid, a) {
+  const title = String(a.title || '').trim().slice(0, 80), body = String(a.body || '').trim().slice(0, 220);
+  if (!title) throw bad('title is required.');
+  await needCoachMode(uid);
+  const at = new Date().toISOString();
+  await db().collection(`users/${uid}/coachMessages`).add({ title, body, at });
+  const { VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT } = process.env;
+  if (!VAPID_PUBLIC_KEY || !VAPID_PRIVATE_KEY || !VAPID_SUBJECT) return { sent: false, reason: 'Push is not configured on the Yosh server.' };
+  const ref = db().doc(`users/${uid}/push/main`); const sub = await ref.get();
+  if (!sub.exists) return { sent: false, reason: 'Reminders are off in Yosh: he has to turn them on in Yosh → Profile on his phone.' };
+  const view = ['today', 'plan', 'nutrition', 'log'].includes(a.view) ? a.view : 'today';
+  webpush.setVapidDetails(VAPID_SUBJECT, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY);
+  try { await webpush.sendNotification(sub.data().subscription, JSON.stringify({ title, body, url: '/?view=' + view }), { urgency: 'high', TTL: 3 * 3600 }); } catch (e) {
+    if (e.statusCode === 404 || e.statusCode === 410) { await ref.delete(); return { sent: false, reason: 'His phone subscription expired: he has to turn reminders off and on in Yosh → Profile.' }; }
+    return { sent: false, reason: 'Push failed: ' + String(e.message || e).slice(0, 120) };
+  }
+  return { sent: true, at };
+}
+export async function setCoach(uid, a) {
+  const patch = {};
+  if (typeof a.on === 'boolean') patch.coachManaged = a.on;
+  if (a.name) patch.coachName = String(a.name).trim().slice(0, 30);
+  if (Number(a.targetKg) >= 40 && Number(a.targetKg) <= 200) patch.coachTargetKg = Math.round(Number(a.targetKg) * 10) / 10;
+  if (Array.isArray(a.goals)) patch.coachGoals = a.goals.slice(0, 3).map((g) => { placeOf(g.date); return { name: String(g.name || '').trim().slice(0, 30), date: g.date }; });
+  if (Object.keys(patch).length) await db().doc(`users/${uid}`).set(patch, { merge: true });
+  const u = (await db().doc(`users/${uid}`).get()).data() || {};
+  return { coachManaged: isCoachManaged(u), name: u.coachName || null, targetKg: u.coachTargetKg || null, goals: u.coachGoals || [], remindersOnPhone: (await db().doc(`users/${uid}/push/main`).get()).exists };
 }

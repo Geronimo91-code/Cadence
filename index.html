@@ -479,6 +479,35 @@ textarea.input { min-height: 90px; resize: vertical; }
 .meal .m span { font-size: .85rem; color: var(--ink-2); }
 .meal .k { font-family: var(--font-display); font-weight: 700; }
 .meal .x { color: var(--ink-3); padding: 6px; }
+/* ---------- coach screen ---------- */
+.ct-hero { background: #17181A; color: #F2F3F1; border-radius: var(--r-l); padding: 16px 18px 18px; margin-top: 12px; }
+:root[data-theme="dark"] .ct-hero { background: #1D2022; border: 1.5px solid var(--line); }
+.ct-who { display: flex; align-items: center; gap: 10px; }
+.ct-who b { display: block; font-family: var(--font-display); } .ct-who small { color: #A7AFAB; font-size: .78rem; }
+.ct-av { width: 38px; height: 38px; border-radius: 50%; background: #FFC531; display: grid; place-items: center; font-size: 1.15rem; flex: none; }
+.ct-goals { margin-left: auto; text-align: right; font-size: .76rem; color: #A7AFAB; display: grid; gap: 2px; } .ct-goals b { display: inline; color: #FFC531; }
+.ct-note { font-family: var(--font-display); font-size: 1.22rem; line-height: 1.35; font-weight: 600; margin: 14px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ct-rings { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+.ct-ring { background: var(--white); border: 1.5px solid var(--line); border-radius: var(--r-m); padding: 10px 4px 8px; text-align: center; }
+.ct-ring .r { position: relative; display: block; width: 60px; height: 60px; margin: 0 auto 4px; } .ct-ring svg { width: 100%; height: 100%; }
+.ct-ring b { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-family: var(--font-display); font-size: .92rem; } .ct-ring i { font-style: normal; font-size: .68rem; color: var(--ink-2); margin-left: 1px; }
+.ct-ring small { font-size: .7rem; color: var(--ink-2); display: block; overflow-wrap: anywhere; }
+.ct-foot { margin-top: 6px; }
+.ct-h { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.ct-row { display: flex; align-items: center; gap: 10px; padding: 11px 8px; margin: 0 -8px; border-radius: 12px; }
+.ct-row .t { width: 42px; flex: none; font-size: .82rem; font-weight: 600; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.ct-row .b { flex: 1; min-width: 0; } .ct-row .b b { display: block; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; } .ct-row .b small { color: var(--ink-2); font-size: .82rem; }
+.ct-row .ti { flex: none; } .ct-ic { width: 32px; height: 32px; border-radius: 10px; background: var(--sage-2); display: grid; place-items: center; flex: none; }
+.ct-row.now { background: var(--amber-2); } .ct-row.done .b b { text-decoration: line-through; color: var(--ink-3); font-weight: 500; }
+.ct-tick { width: 38px; height: 38px; border-radius: 50%; border: 2px solid var(--line); background: var(--white); color: transparent; font-weight: 700; flex: none; }
+.ct-tick[aria-pressed="true"] { background: var(--green); border-color: var(--green); color: var(--on-accent); }
+.ct-l { margin: 12px 0 6px; } .ct-faces { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.ct-faces button { font-size: 1.4rem; padding: 8px 0; border-radius: 12px; border: 1.5px solid var(--line); background: var(--white); } .ct-faces button[aria-pressed="true"] { border-color: var(--ink); background: var(--amber-2); }
+#ctPain { width: 100%; accent-color: var(--ink); }
+.ct-send { display: grid; grid-template-columns: 74px minmax(0, 1fr) auto; gap: 8px; margin: 14px 0 8px; } .ct-send .btn { width: auto; padding-inline: 16px; margin: 0; }
+.ct-msgs { list-style: none; padding: 0; margin: 0 0 8px; display: grid; gap: 6px; justify-items: end; } .ct-msgs li { background: var(--amber-2); border-radius: 14px 14px 4px 14px; padding: 8px 12px; font-size: .9rem; max-width: 85%; overflow-wrap: anywhere; }
+.ct-kg { font-family: var(--font-display); font-size: 1.15rem; } .ct-spark { width: 100%; height: 70px; margin-top: 8px; display: block; }
+.ct-msg { padding: 10px 0; border-bottom: 1px solid var(--line); } .ct-msg:last-child { border: 0; } .ct-msg small { color: var(--ink-3); display: block; } .ct-msg p { margin: 2px 0 0; color: var(--ink-2); font-size: .92rem; white-space: pre-wrap; }
 .daynav { display: flex; align-items: center; justify-content: space-between; margin-top: 4px; }
 .daynav h3 { font-size: 1rem; }
 .recent { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; margin-top: 8px; -webkit-overflow-scrolling: touch; }
@@ -2334,27 +2363,110 @@ async function tickMenuMeal(date, m, on) {
   await ref.set({ date, meals, updatedAt: new Date().toISOString() }, { merge: true });
   return meals;
 }
-// Today screen: the coach's note on top, the menu under the training
-function paintCoachToday(noteEl, menuEl) {
-  const date = dateKey();
-  Promise.all([loadCoachDay(date), db.doc('users/' + state.user.uid + '/nutrition/' + date).get().then((d) => (d.exists ? d.data().meals || [] : [])).catch(() => [])]).then(([day, eaten]) => {
-    if (!day || !noteEl.isConnected) return;
-    if (day.note) noteEl.innerHTML = `<div class="card sage todaycard" id="coachNote"><strong>${T('From your coach')}</strong><p class="muted" style="margin:4px 0 0;white-space:pre-wrap">${esc(day.note)}</p></div>`;
-    if (!(day.meals || []).length) return;
-    const paint = (list) => {
-      menuEl.innerHTML = '';
-      const c = document.createElement('div'); c.className = 'card todaycard'; c.id = 'coachMenu';
-      const k = list.reduce((a, m) => a + (m.kcal || 0), 0), pr = list.reduce((a, m) => a + (m.protein || 0), 0);
-      c.innerHTML = `<h3>${T("Today's menu")}</h3><p class="muted small">${k}${day.targets ? ' / ' + day.targets.kcal : ''} kcal · ${Math.round(pr)}${day.targets ? ' / ' + day.targets.protein : ''} g ${T('Protein').toLowerCase()}</p>`;
-      c.append(coachMenu(day, list, async (m, on) => { try { paint(await tickMenuMeal(date, m, on)); } catch (_) { toast(T('Could not save meal.')); paint(list); } }));
-      const add = document.createElement('button'); add.type = 'button'; add.className = 'btn ghost sm'; add.style.paddingLeft = '0'; add.textContent = '+ ' + T('I ate something else'); add.onclick = () => { nutDay = date; navigate('nutrition'); };
-      c.append(add); menuEl.append(c);
+/* The coach screen: what an athlete with their own coach sees instead of Today. Nobody else gets here. */
+const ringSvg = (f, color) => { const r = 25, c = 2 * Math.PI * r; return `<svg viewBox="0 0 60 60" aria-hidden="true"><circle cx="30" cy="30" r="${r}" fill="none" stroke="var(--sage)" stroke-width="6"/><circle cx="30" cy="30" r="${r}" fill="none" stroke="${color}" stroke-width="6" stroke-linecap="round" stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - Math.max(0, Math.min(1, f || 0)))}" transform="rotate(-90 30 30)"/></svg>`; };
+const hhmm = (s) => { const m = String(s || '').match(/^\s*([01]?\d|2[0-3])[:.]([0-5]\d)/); return m ? m[1].padStart(2, '0') + ':' + m[2] : null; };
+async function viewCoachToday(el) {
+  const uid = state.user.uid, base = 'users/' + uid, date = dateKey(), tm = new Date(); tm.setDate(tm.getDate() + 1);
+  const read = (path) => db.doc(base + path).get().then((d) => (d.exists ? d.data() : null)).catch(() => null);
+  const list = (q) => q.get().then((r) => r.docs.map((d) => d.data())).catch(() => []);
+  el.innerHTML = `<p class="muted small" style="margin-top:18px">${T('Loading…')}</p>`;
+  if (state.plan && state.plan.weekId !== isoWeekId() && state.plans.some((x) => x.weekId === isoWeekId())) await loadPlan(isoWeekId());
+  const [day, next, nut, inbox0, weights, user, msgs] = await Promise.all([loadCoachDay(date), loadCoachDay(dateKey(tm)), read('/nutrition/' + date), read('/coachInbox/' + date),
+    list(db.collection(base + '/weights').orderBy('at', 'desc').limit(20)), read(''), list(db.collection(base + '/coachMessages').orderBy('at', 'desc').limit(12)), loadGarminDay()]);
+  if (state.view !== 'today') return;
+  let eaten = nut?.meals || []; const inbox = inbox0 || {}; inbox.done = inbox.done || {}; inbox.messages = inbox.messages || [];
+  const g = state.garminDay || {}, name = user?.coachName || T('Your coach');
+  const plan = planIsCurrent() ? state.plan : null, sessOn = (p, d) => (p?.sessions || []).filter((x) => x.day === d && x.type !== 'rest').sort((a, b) => (a.slot || 0) - (b.slot || 0));
+  const mine = sessOn(plan, todayIndex());
+  const nextPlan = state.plans.find((x) => x.weekId === isoWeekId(tm)), nextSess = sessOn(nextPlan, (tm.getDay() + 6) % 7);
+  const ref = db.doc(base + '/coachInbox/' + date);
+  const saveInbox = (patch) => ref.set({ date, updatedAt: new Date().toISOString(), ...patch }, { merge: true });
+  const daysTo = (iso) => Math.round((Date.parse(iso + 'T12:00:00') - Date.parse(date + 'T12:00:00')) / 864e5);
+
+  const paint = () => {
+    el.innerHTML = '';
+    const add = (html, cls) => { const d = document.createElement('div'); d.className = cls || ''; d.innerHTML = html; el.append(d); return d; };
+    // 1. the coach's headline
+    const goals = (user?.coachGoals || []).filter((x) => daysTo(x.date) >= 0);
+    add(`<div class="ct-who"><span class="ct-av" aria-hidden="true">🌬️</span><div><b>${esc(name)}</b><small>${T('your coach')}</small></div>${goals.length ? `<div class="ct-goals">${goals.map((x) => `<span><b>${daysTo(x.date)}</b> ${T('days')} · ${esc(x.name)}</span>`).join('')}</div>` : ''}</div>
+      <p class="ct-note" id="coachNote">${esc(day?.note || (plan ? plan.focus : '') || T('Your coach has not written this week yet.'))}</p>`, 'ct-hero');
+    // 2. four rings
+    const pr = eaten.reduce((a, m) => a + (m.protein || 0), 0), kc = eaten.reduce((a, m) => a + (m.kcal || 0), 0), tg = day?.targets || nutritionTargets(state.profile, mine.length > 0) || { kcal: 2200, protein: 150 };
+    const tile = (f, color, big, label, view) => `<button type="button" class="ct-ring" data-go="${view}"><span class="r">${ringSvg(f, color)}<b>${big}</b></span><small>${label}</small></button>`;
+    const rc = g.readiness == null ? 'var(--ink-3)' : g.readiness < 40 ? 'var(--red)' : g.readiness < 65 ? 'var(--amber)' : 'var(--t-mob)';
+    const night = g.isToday === false ? ' *' : '';
+    const rings = add(tile((g.sleepH || 0) / 8, 'var(--t-team)', g.sleepH ? g.sleepH + '<i>h</i>' : '–', T('Sleep') + night, 'log') + tile((g.readiness || 0) / 100, rc, g.readiness ?? '–', T('Readiness') + night, 'log')
+      + tile(pr / tg.protein, 'var(--t-cond)', Math.round(pr) + '<i>g</i>', `${T('Protein')} / ${tg.protein}`, 'nutrition') + tile(kc / tg.kcal, 'var(--t-speed)', kc, `kcal / ${tg.kcal}`, 'nutrition'), 'ct-rings');
+    $$('[data-go]', rings).forEach((b) => { b.onclick = () => { nutDay = date; navigate(b.dataset.go); }; });
+    if (night) add(`* ${T('from the night before: open Garmin Connect to sync')}`, 'muted small ct-foot');
+    // 3. the day as one timeline: training, meals and everything else, each with a tick
+    const items = [
+      ...mine.map((s) => ({ time: hhmm(s.intent) || { morning: '09:00', afternoon: '15:00', evening: '18:30' }[s.timeOfDay] || null, kind: 'sess', s, done: !!logFor(s) })),
+      ...(day?.meals || []).map((m) => ({ time: m.time, kind: 'meal', m, done: eaten.some((x) => x.menuId === m.id) })),
+      ...(day?.tasks || []).map((x) => ({ time: x.time, kind: 'task', x, done: !!inbox.done[x.id] })),
+    ].sort((a, b) => String(a.time || '99').localeCompare(String(b.time || '99')));
+    const card = add(`<div class="ct-h"><h3>${T('Your day')}</h3><span class="muted small">${items.filter((i) => i.done).length} / ${items.length}</span></div>`, 'card ct-day');
+    if (!items.length) card.insertAdjacentHTML('beforeend', `<p class="muted small" style="margin-top:6px">${T('Nothing here yet. Your coach fills this in the evening before.')}</p>`);
+    const now = new Date().toTimeString().slice(0, 5); const cur = items.find((i) => !i.done && i.time && i.time >= now) || null;
+    items.forEach((it) => {
+      const row = document.createElement('div'); row.className = `ct-row ${it.kind === 'meal' ? 'food' : it.kind}${it.done ? ' done' : ''}${it === cur ? ' now' : ''}`;
+      const icon = it.kind === 'sess' ? typeTile(it.s) : `<span class="ct-ic">${it.kind === 'meal' ? '🍽️' : esc(it.x.icon || '•')}</span>`;
+      const main = it.kind === 'sess' ? `<b>${esc(it.s.title)}</b><small>${it.s.durationMin} ${T('min')}${it.s.targetRpe ? ' · RPE ' + it.s.targetRpe : ''}${it.s.exercises?.length ? ' · ' + it.s.exercises.length + ' ' + (it.s.exercises.length === 1 ? T('exercise') : T('exercises')) : ''}</small>`
+        : it.kind === 'meal' ? `<b>${esc(it.m.name)}</b><small>${it.m.kcal} kcal · ${it.m.protein} g ${T('Protein').toLowerCase()}</small>` : `<b>${esc(it.x.text)}</b>`;
+      row.innerHTML = `<span class="t">${it.time || ''}</span>${icon}<div class="b">${main}</div>${it.kind === 'sess' ? `<button type="button" class="btn sm">${it.done ? T('View') : T('Start')}</button>` : `<button type="button" class="ct-tick" aria-pressed="${it.done}" aria-label="${esc(T('Done') + ': ' + (it.kind === 'meal' ? it.m.name : it.x.text))}">✓</button>`}`;
+      row.querySelector('button').onclick = async (ev) => {
+        if (it.kind === 'sess') { openSession(it.s); return; }
+        ev.currentTarget.disabled = true;
+        try {
+          if (it.kind === 'meal') eaten = await tickMenuMeal(date, it.m, !it.done);
+          else { inbox.done[it.x.id] = !it.done; await saveInbox({ done: { [it.x.id]: !it.done } }); }
+        } catch (_) { toast(T('Could not save. Check your connection.')); }
+        paint();
+      };
+      card.append(row);
+    });
+    const other = document.createElement('button'); other.type = 'button'; other.className = 'btn ghost sm'; other.style.paddingLeft = '0'; other.textContent = '+ ' + T('I ate something else'); other.onclick = () => { nutDay = date; navigate('nutrition'); }; card.append(other);
+    // 4. check-in: two taps, a weight, a line to the coach
+    const ci = inbox.checkIn || {};
+    const chk = add(`<div class="ct-h"><h3>${T('Check in')}</h3><span class="muted small">${ci.at ? '✓ ' + T('Saved') : ''}</span></div>
+      <p class="muted small ct-l">${T('Energy')}</p><div class="ct-faces">${['😫', '😕', '😐', '🙂', '💪'].map((f, i) => `<button type="button" data-e="${i + 1}" aria-label="${T('Energy')} ${i + 1}" aria-pressed="${ci.energy === i + 1}">${f}</button>`).join('')}</div>
+      <p class="muted small ct-l">${T('Pain')} <b id="ctPainV">${ci.pain ?? 0}</b> / 10</p><input type="range" min="0" max="10" value="${ci.pain ?? 0}" id="ctPain" aria-label="${T('Pain')}">
+      <div class="ct-send"><input class="input" id="ctKg" type="number" inputmode="decimal" step="0.1" placeholder="kg" aria-label="${T('Weight')}"><input class="input" id="ctMsg" maxlength="500" placeholder="${T('Write to {x}').replace('{x}', name)}"><button type="button" class="btn" id="ctSend">${T('Send')}</button></div>
+      ${inbox.messages.length ? `<ul class="ct-msgs">${inbox.messages.slice(-3).map((m) => `<li>${esc(m.text)}</li>`).join('')}</ul>` : ''}<p class="muted small">${T('Your coach reads this at the next check-in and answers here.')}</p>`, 'card');
+    let energy = ci.energy || null;
+    $$('[data-e]', chk).forEach((b) => { b.onclick = () => { energy = Number(b.dataset.e); $$('[data-e]', chk).forEach((x) => x.setAttribute('aria-pressed', String(x === b))); }; });
+    $('#ctPain', chk).oninput = (ev) => { $('#ctPainV', chk).textContent = ev.target.value; };
+    $('#ctSend', chk).onclick = async (ev) => {
+      const kg = Math.round(Number(String($('#ctKg', chk).value).replace(',', '.')) * 10) / 10, text = $('#ctMsg', chk).value.trim();
+      if (kg && (kg < 35 || kg > 200)) { toast(T('Check the weight.')); return; }
+      ev.currentTarget.disabled = true;
+      const at = new Date().toISOString();
+      try {
+        if (kg) { await db.collection(base + '/weights').add({ kg, at }); weights.unshift({ kg, at }); }
+        const checkIn = { ...(energy ? { energy } : {}), pain: Number($('#ctPain', chk).value), at };
+        const messages = text ? [...inbox.messages, { text, at }].slice(-20) : inbox.messages;
+        await saveInbox({ checkIn, messages }); inbox.checkIn = checkIn; inbox.messages = messages; toast(T('Sent to your coach'));
+      } catch (_) { toast(T('Could not save. Check your connection.')); }
+      paint();
     };
-    paint(eaten);
-  });
+    // 5. weight against the goal
+    if (weights.length) {
+      const w = [...weights].reverse(), v = w.map((x) => x.kg), goal = user?.coachTargetKg || null, lo = Math.min(...v, goal ?? Infinity) - .3, hi = Math.max(...v) + .3;
+      const X = (i) => (w.length < 2 ? 150 : 6 + (i / (w.length - 1)) * 288), Y = (k) => 6 + (1 - (k - lo) / (hi - lo)) * 58;
+      add(`<div class="ct-h"><h3>${T('Weight')}</h3><b class="ct-kg">${v[v.length - 1]} kg</b></div><svg viewBox="0 0 300 70" class="ct-spark" role="img" aria-label="${T('Weight')}">${goal ? `<line x1="0" x2="300" y1="${Y(goal)}" y2="${Y(goal)}" stroke="var(--amber)" stroke-width="1.5" stroke-dasharray="4 4"/>` : ''}<polyline fill="none" stroke="var(--ink)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" points="${v.map((k, i) => X(i) + ',' + Y(k)).join(' ')}"/><circle cx="${X(v.length - 1)}" cy="${Y(v[v.length - 1])}" r="4.5" fill="var(--ink)"/></svg><p class="muted small">${goal ? `${T('Goal')} ${goal} kg · ${T('{x} kg to go').replace('{x}', Math.max(0, Math.round((v[v.length - 1] - goal) * 10) / 10))}` : ''}</p>`, 'card');
+    }
+    // 6. tomorrow, and the coach's messages in one place
+    add(`<div class="ct-h"><h3>${T('Tomorrow')}</h3><button type="button" class="btn ghost sm" id="ctWeek">${T('Full week')} ›</button></div>${nextSess.length ? nextSess.map((s) => `<div class="ct-row"><span class="t">${hhmm(s.intent) || ''}</span>${typeTile(s)}<div class="b"><b>${esc(s.title)}</b><small>${s.durationMin} ${T('min')}</small></div></div>`).join('') : `<p style="margin-top:6px"><b>${T('Rest day')}</b></p>`}${next?.meals?.length ? `<p class="muted small">${next.meals.map((m) => esc(m.name.split(/[+,(]/)[0].trim())).join(' · ')}</p>` : ''}`, 'card');
+    $('#ctWeek').onclick = () => navigate('plan');
+    if (msgs.length) add(`<div class="ct-h"><h3>${T('Messages')}</h3></div>${msgs.map((m) => `<div class="ct-msg"><small>${new Date(m.at).toLocaleString(localeTag(), { weekday: 'short', hour: '2-digit', minute: '2-digit' })}</small><b>${esc(m.title)}</b><p>${esc(m.body)}</p></div>`).join('')}`, 'card');
+    if (typeof Notification !== 'undefined' && Notification.permission !== 'granted') { const c = add(`<strong>${T('Turn on reminders')}</strong><p class="muted small" style="margin:4px 0 10px">${T('So your coach can reach you on this phone.')}</p><button type="button" class="btn sm">${T('Open settings')}</button>`, 'card amber'); el.insertBefore(c, el.children[1]); c.querySelector('button').onclick = () => navigate('profile'); }
+  };
+  paint();
 }
 
 async function viewToday(el) {
+  if (state.coachManaged) return viewCoachToday(el); // an athlete with their own coach gets the coach screen; everyone else continues here
   // Today always works from this week's plan, even if the Plan tab is showing next week
   if (state.plan && state.plan.weekId !== isoWeekId() && state.plans.some((x) => x.weekId === isoWeekId())) { await loadPlan(isoWeekId()); if (state.view !== 'today') return; }
   const p = state.profile;
@@ -2366,19 +2478,12 @@ async function viewToday(el) {
     (() => { const line = coachLine(p, planIsCurrent() ? (state.plan.sessions || []).filter((x) => x.day === todayIndex() && x.type !== 'rest') : []); return line ? `<p class="coachline">${COACH_MARK}<span>${line}</span></p>` : ''; })();
   el.append(head);
   paintStreak();
-  const coachMenuEl = document.createElement('div');
-  if (state.coachManaged) { const n = document.createElement('div'); el.append(n); setTimeout(() => paintCoachToday(n, coachMenuEl), 0); }
   if (isGuest()) {
     const g = document.createElement('div'); g.className = 'card guestcard';
     g.innerHTML = `<b>${T('You are trying Yosh as a guest')}</b><small>${T('Save your account so you never lose your plan and progress, and can sign in on any device.')}</small><button type="button" class="btn sm" id="btnSaveAcct">${T('Save my account')}</button>`;
     el.append(g); $('#btnSaveAcct', g).onclick = openSaveAccount;
   }
 
-  if (state.coachManaged && (!state.plan || planIsPast())) {
-    el.insertAdjacentHTML('beforeend', `<div class="card"><strong>${T('No plan for this week yet')}</strong><p class="muted small" style="margin:4px 0 0">${T('Your coach has not written this week yet.')}</p></div>`);
-    el.append(coachMenuEl);
-    return;
-  }
   if (!state.plan) {
     const c = document.createElement('div'); c.className = 'card';
     c.innerHTML = `<div class="empty"><h3>${T('No plan yet')}</h3><p>${T('Yosh will build your first week from the setup you just completed.')}</p><button class="btn" id="btnGen">${T('Build my first week')}</button></div>`;
@@ -2453,8 +2558,6 @@ async function viewToday(el) {
     el.append(c); sessionPhoto(c, sess);
     $('#btnOpenToday' + i).onclick = () => openSession(sess);
   });
-
-  if (state.coachManaged) el.append(coachMenuEl);
 
   // ---- tournament day ----
   {
@@ -2532,10 +2635,10 @@ async function viewToday(el) {
   // ---- quick actions ----
   if (planIsCurrent()) {
     const qa = document.createElement('div'); qa.className = 'quick'; qa.dataset.opt = '2';
-    qa.innerHTML = `<button type="button" class="chip" id="qaExtra">+ ${T('Extra session')}</button>${state.coachManaged ? '' : `<button type="button" class="chip" id="qaRebuild">${T('Rebuild this week')}</button>`}`;
+    qa.innerHTML = `<button type="button" class="chip" id="qaExtra">+ ${T('Extra session')}</button><button type="button" class="chip" id="qaRebuild">${T('Rebuild this week')}</button>`;
     el.append(qa);
     $('#qaExtra').onclick = () => openExtra();
-    if ($('#qaRebuild')) $('#qaRebuild').onclick = () => openRebuild();
+    $('#qaRebuild').onclick = () => openRebuild();
   }
 
   // ---- the plan's focus for this week ----
@@ -2546,8 +2649,8 @@ async function viewToday(el) {
     el.append(c);
   }
 
-  // ---- food, one compact line (in coach mode the coach's menu above shows this) ----
-  if (p.nutrition && !state.coachManaged) {
+  // ---- food, one compact line ----
+  if (p.nutrition) {
     const trainingDay = realToday.length > 0;
     const tg = nutritionTargets(p, trainingDay);
     const nc = document.createElement('div'); nc.className = 'card todaycard';
@@ -4441,7 +4544,7 @@ function viewProfile(el) {
     const b = ev.currentTarget; b.disabled = true;
     try {
       const uid = state.user.uid; const out = { exportedAt: new Date().toISOString(), user: (await db.doc('users/' + uid).get()).data() };
-      for (const c of ['plans', 'logs', 'reviews', 'nutrition', 'weights', 'coachDays']) { const q = await db.collection('users/' + uid + '/' + c).get(); out[c] = q.docs.map((d) => ({ id: d.id, ...d.data() })); }
+      for (const c of ['plans', 'logs', 'reviews', 'nutrition', 'weights', 'coachDays', 'coachInbox', 'coachMessages']) { const q = await db.collection('users/' + uid + '/' + c).get(); out[c] = q.docs.map((d) => ({ id: d.id, ...d.data() })); }
       delete out.user?.calToken;
       const blob = new Blob([JSON.stringify(out, null, 2)], { type: 'application/json' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'cadence-export-' + dateKey() + '.json'; a.click(); toast(T('Export ready'));
     } catch (e) { toast(T('Export failed.')); }
