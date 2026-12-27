@@ -317,7 +317,7 @@ ${dayPrefBlock(p)}
 - Typical session length: ${p.sessionMin} min
 - Two sessions in one day: ${p.doubles === 'often' ? 'yes, happy to train twice on some days (e.g. gym in the morning, club practice in the evening)' : p.doubles === 'sometimes' ? 'occasionally, at most once or twice a week, only when the second one is easy or is club practice' : 'no, one session per day only'}
 - Fixed commitments: ${p.fixed || 'none'}
-- Equipment: ${(p.equipment || []).join(', ') || 'not given: assume bodyweight and a field'}
+- Equipment: ${(p.equipment || []).join(', ') || 'not given: assume bodyweight and a field'}${/treadmill|exercise bike|rowing|rower|stepper|elliptical/i.test((p.equipment || []).join(' ')) ? ' (use these cardio machines for conditioning and easy aerobic work on home days, e.g. treadmill intervals or incline walks)' : ''}
 - Injuries / limits: ${p.injuries || 'none'}${p.weekNote ? `\n- WHAT THE ATHLETE SAID ABOUT THIS WEEK (highest priority, overrides everything else): "${p.weekNote}"` : ''}
 - ${phaseFor(p, ref).text}
 ${tournamentLines(p, ref)}- Week ${p.weekNumber || 1} of the current block${((p.weekNumber || 1) % 4 === 0) ? ' — THIS IS A DELOAD WEEK' : ''}.
@@ -511,7 +511,9 @@ export function exerciseMenu(equipment) {
   const gym = !equipment || !equipment.length || /Full gym/i.test(eq);
   const weights = gym || /Dumbbell|Kettlebell/i.test(eq);
   return Object.entries(EXERCISE_LIBRARY).map(([group, list]) => {
-    const keep = list.filter((x) => (gym || !NEEDS_GYM.test(x)) && (weights || !NEEDS_WEIGHTS.test(x)));
+    // cardio machines people own at home unlock the matching gym intervals
+    const homeOk = (x) => (/Rowing intervals/.test(x) && /Rowing machine|Rower/i.test(eq)) || (/Bike intervals/.test(x) && /Exercise bike|Bike/i.test(eq));
+    const keep = list.filter((x) => (gym || !NEEDS_GYM.test(x) || homeOk(x)) && (weights || !NEEDS_WEIGHTS.test(x)));
     return keep.length ? `${group}: ${keep.join(', ')}` : '';
   }).filter(Boolean).join('\n');
 }
@@ -865,6 +867,7 @@ const RISKY = [
   { area: /shoulder/i, ex: /overhead press|push press|push jerk|kettlebell snatch|dip/i, swap: 'Landmine press' },
   { area: /lower back|back pain|lumbar/i, ex: /^deadlift$|power clean|hang clean|clean pull/i, swap: 'Hip thrust' },
   { area: /hamstring/i, ex: /flying sprint|sprint 40 m|sprint 30 m/i, swap: 'Sprint 10 m' },
+  { area: /upper back|neck|thoracic/i, ex: /overhead press|push press|push jerk|shrug|upright row/i, swap: 'Band pull-apart' },
 ];
 export function coachCheck(plan, profile = {}) {
   const notes = []; const S = plan.sessions || []; const trimmed = new Set();

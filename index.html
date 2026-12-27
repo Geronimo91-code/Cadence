@@ -1544,7 +1544,10 @@ const GOALS = [
   ['general', 'General fitness', 'Feel good and stay consistent'],
 ];
 const LEVELS = [['beginner', 'Beginner', 'Under a year of regular training'], ['intermediate', 'Intermediate', '1–3 years, know the basics'], ['advanced', 'Advanced', '3+ years, structured training'], ['competitive', 'Competitive', 'Compete regularly, periodised training']];
-const EQUIPMENT = ['Full gym', 'Barbell & rack', 'Dumbbells', 'Kettlebells', 'Bands', 'Pull-up bar', 'Field or track', 'Bike', 'Pool', 'Bodyweight only'];
+const EQUIPMENT = ['Full gym', 'Barbell & rack', 'Dumbbells', 'Kettlebells', 'Bands', 'Pull-up bar', 'Bench', 'Treadmill', 'Exercise bike', 'Rowing machine', 'Jump rope', 'Field or track', 'Bike', 'Pool', 'Bodyweight only'];
+// what people may have at home; asked in setup when they train at home
+const HOME_EQUIPMENT = ['Dumbbells', 'Kettlebells', 'Bands', 'Pull-up bar', 'Bench', 'Barbell & rack', 'Treadmill', 'Exercise bike', 'Rowing machine', 'Jump rope'];
+const splitOther = (v) => String(v || '').split(/[,;\n]/).map((x) => x.trim()).filter(Boolean).slice(0, 8).map((x) => x.slice(0, 40));
 const NUTRITION_GOALS = [['none', 'Skip nutrition for now', 'You can turn it on later'], ['maintain', 'Maintain weight', 'Fuel training, stay where you are'], ['gain', 'Slow gain', 'Add lean mass, ~0.25 kg a week'], ['lose', 'Slow loss', 'Drop fat, ~0.5 kg a week']];
 const DIETS = ['No restrictions', 'Vegetarian', 'Vegan', 'Pescatarian', 'Halal', 'Kosher', 'Gluten-free', 'Lactose-free'];
 
@@ -1570,7 +1573,7 @@ const POSITIONS = {
   Volleyball: [['setter', 'Setter', 'Runs the play, quick feet'], ['outside', 'Outside hitter', 'Attacks and passes, jumps a lot'], ['middle', 'Middle blocker', 'Blocks and quick attacks'], ['libero', 'Libero', 'Defence and passing, low and fast']],
 };
 const TEAM_SPORTS = ['Ultimate Frisbee', 'Football', 'Basketball', 'Volleyball'];
-const PLACES = [['gym', 'A gym', ['Full gym', 'Field or track']], ['field', 'A field or park', ['Field or track', 'Bodyweight only']], ['home', 'At home, some weights', ['Dumbbells', 'Bands', 'Bodyweight only']], ['none', 'No equipment', ['Bodyweight only']]];
+const PLACES = [['gym', 'A gym', ['Full gym', 'Field or track']], ['field', 'A field or park', ['Field or track', 'Bodyweight only']], ['home', 'At home', ['Bodyweight only']], ['none', 'No equipment', ['Bodyweight only']]];
 // first setup: a short conversation, one question per screen; single-choice answers move on by themselves
 const qStep = (key, { required = false, skip } = {}) => ({ key, title: () => T(QUESTIONS.find((x) => x.key === key).q), sub: () => T(QUESTIONS.find((x) => x.key === key).why),
   render: (el) => obQuestion(el, key, { bare: true, auto: true }), validate: () => (required ? obNeed([key]) : null), skip });
@@ -1586,6 +1589,7 @@ const FIRST_STEPS = [
   qStep('teamload', { required: true, skip: () => !(ob.data.team || []).length }),
   qStep('time', { required: true }),
   { key: 'where', title: () => T('Where do you train?'), sub: () => T('Pick all that apply.'), render: renderFirstWhere, validate: () => (ob.data.places?.length ? null : T('Pick at least one option.')) },
+  { key: 'homeeq', title: () => T('What do you have at home?'), sub: () => T('Pick everything you could use, cardio machines too. I\'ll build your home sessions around it.'), render: renderFirstHomeEq, skip: () => !(ob.data.places || []).includes('home') },
   qStep('gymexp', { required: true }),
   { key: 'start', title: () => T('Your starting numbers'), sub: () => T('Optional, rough is fine. It sets your first weights and runs, so week one is not a guess.'), render: renderFirstStart },
   qStep('enjoy', { required: true }),
@@ -1673,6 +1677,20 @@ function renderFirstWhere(el) {
   PLACES.forEach(([k, label]) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'option'; b.setAttribute('aria-checked', String(d.places.includes(k))); b.innerHTML = `<strong>${T(label)}</strong>`; b.onclick = () => { d.places = d.places.includes(k) ? d.places.filter((x) => x !== k) : [...d.places, k]; b.setAttribute('aria-checked', String(d.places.includes(k))); }; w.append(b); });
   el.append(w);
 }
+function renderFirstHomeEq(el) {
+  const d = ob.data; d.homeEquip = d.homeEquip || [];
+  el.append(chipGroup(HOME_EQUIPMENT, d.homeEquip, (v) => { d.homeEquip = v; }));
+  el.append(otherInput(T('Something else? Write it here'), d.homeEquipOther || '', (v) => { d.homeEquipOther = v; }, T('e.g. stepper, medicine ball, TRX')));
+}
+// a free-text box under a list of options, for anything the list doesn't have
+function otherInput(label, value, onInput, placeholder) {
+  const f = document.createElement('div'); f.className = 'field'; f.style.marginTop = '18px';
+  const id = 'other-' + Math.random().toString(36).slice(2, 8);
+  f.innerHTML = `<label for="${id}" class="muted small">${esc(label)}</label><input class="input" id="${id}" maxlength="160">`;
+  const i = f.querySelector('input'); i.value = value || ''; if (placeholder) i.placeholder = placeholder;
+  i.oninput = () => onInput(i.value.trim());
+  return f;
+}
 // one question from the QUESTIONS bank, asked inline during setup; answers land in ob.data.qa
 function obQuestion(el, key, { required = false, bare = false, auto = false } = {}) {
   const q = QUESTIONS.find((x) => x.key === key); if (!q) return;
@@ -1698,6 +1716,9 @@ function obQuestion(el, key, { required = false, bare = false, auto = false } = 
         paint(); if (auto && !q.multi) obAuto();
       }; w.append(b); });
     paint(); box.append(w);
+    if (q.other) box.append(otherInput(T(q.other), d.qa[key + '_other'] || '', (v) => {
+      if (v) { d.qa[key + '_other'] = v; if (picked.includes('Nothing')) { picked = picked.filter((x) => x !== 'Nothing'); if (picked.length) d.qa[key] = picked; else delete d.qa[key]; paint(); } } else delete d.qa[key + '_other'];
+    }));
   }
   el.append(box);
 }
@@ -1706,7 +1727,7 @@ let obAutoT = null;
 function obAuto() { clearTimeout(obAutoT); obAutoT = setTimeout(() => { if (!$('#onboarding').classList.contains('hidden')) $('#btnObNext').click(); }, 320); }
 function obNeed(keys) {
   const qa = ob.data.qa || {};
-  const miss = keys.find((k) => qa[k] == null || (Array.isArray(qa[k]) && !qa[k].length));
+  const miss = keys.find((k) => (qa[k] == null || (Array.isArray(qa[k]) && !qa[k].length)) && !qa[k + '_other']);
   return miss ? T('Answer “{x}” to continue.').replace('{x}', T(QUESTIONS.find((x) => x.key === miss).q)) : null;
 }
 function showPathPicker() {
@@ -1890,7 +1911,11 @@ function renderDayPrefs(wrap, data) {
 
 function renderSetup(el) {
   const d = ob.data;
+  const own = (d.equipment || []).filter((x) => !EQUIPMENT.includes(x));
+  d.equipment = (d.equipment || []).filter((x) => EQUIPMENT.includes(x));
+  if (d.equipmentOther == null) d.equipmentOther = own.join(', ');
   el.append(chipGroup(EQUIPMENT, d.equipment, (v) => { d.equipment = v; }));
+  el.append(otherInput(T('Other equipment? Write it here'), d.equipmentOther, (v) => { d.equipmentOther = v; }, T('e.g. stepper, medicine ball, TRX')));
   el.insertAdjacentHTML('beforeend', `<div class="field" style="margin-top:26px"><label for="fInjuries">${T('Injuries or limits')} <span class="muted">${T('(optional)')}</span></label><textarea class="input" id="fInjuries" placeholder="${T('e.g. Left knee, no deep jumps for now. Lower back gets sore with heavy deadlifts.')}"></textarea></div>`);
   bind($('#fInjuries'), 'injuries');
 }
@@ -1936,20 +1961,23 @@ async function saveProfile() {
   const d = ob.data;
   if (ob.first) {
     // map the short setup onto the full profile
-    d.equipment = [...new Set((d.places || []).flatMap((k) => PLACES.find((x) => x[0] === k)?.[2] || []))];
+    d.equipment = [...new Set([...(d.places || []).flatMap((k) => PLACES.find((x) => x[0] === k)?.[2] || []),
+      ...((d.places || []).includes('home') ? [...(d.homeEquip || []), ...splitOther(d.homeEquipOther)] : [])])];
     d.dayPrefs = Object.fromEntries((d.team || []).map((day) => [day, [{ time: 'evening', focus: 'skills' }]]));
     d.fixed = (d.team || []).length ? `Team practice or games on ${(d.team || []).map((x) => DAYS[x]).join(', ')}` : '';
     d.doubles = 'no'; d.nutritionGoal = 'none';
     Object.entries(d.qa || {}).forEach(([k, v]) => { const q = QUESTIONS.find((x) => x.key === k); if (q?.apply && v != null && v !== '') Object.assign(d, q.apply(q.type === 'number' ? Number(v) : v)); });
     const tm = { Morning: '07:00', Lunchtime: '12:00', Evening: '18:30' }[d.qa?.time]; if (tm) d.sessionTime = tm;
-    const inj = d.qa?.injury; if (Array.isArray(inj) && inj.length && !inj.includes('Nothing')) d.injuries = `Recurring: ${inj.join(', ')}`;
+    const inj = (Array.isArray(d.qa?.injury) ? d.qa.injury : []).filter((x) => x !== 'Nothing');
+    const injOther = d.qa?.injury_other || '';
+    if (inj.length || injOther) d.injuries = `Recurring: ${[...inj, injOther].filter(Boolean).join(', ')}`;
   }
   const profile = {
     name: d.name, age: d.age, sex: d.sex, heightCm: d.heightCm, weightKg: d.weightKg,
     sports: d.sports, level: d.level, goals: d.goals, goal: d.goals[0], goalNote: d.goalNote || '',
     days: d.days, sessionMin: d.sessionMin, sessionTime: d.sessionTime || '18:00', doubles: d.doubles || 'no', fixed: d.fixed || '',
     dayPrefs: Object.fromEntries(Object.entries(d.dayPrefs || {}).map(([day, slots]) => [day, (slots || []).filter((x) => x.time || x.focus)]).filter(([day, slots]) => slots.length && d.days.includes(Number(day)))),
-    equipment: d.equipment, injuries: d.injuries || '',
+    equipment: [...new Set([...(d.equipment || []), ...(ob.first ? [] : splitOther(d.equipmentOther))])], injuries: d.injuries || '',
     deadline: d.hasDeadline ? { name: d.deadlineName, date: d.deadlineDate } : null,
     nutritionDeclined: d.nutritionGoal === 'none', noDeadline: d.hasDeadline === false, equipmentConfirmed: true,
     nutrition: d.nutritionGoal === 'none' ? null : { goal: d.nutritionGoal, diet: d.diet, kcalAdjust: (ob.editing && state.profile?.nutrition?.goal === d.nutritionGoal) ? (state.profile.nutrition.kcalAdjust || 0) : 0 },
@@ -1962,6 +1990,7 @@ async function saveProfile() {
     profile.noDeadline = false; profile.nutritionDeclined = true; profile.setupStyle = 'short';
     const now = new Date().toISOString(); const about = {}, aboutAt = {};
     Object.entries(d.qa || {}).forEach(([k, v]) => { const q = QUESTIONS.find((x) => x.key === k); if (!q || v == null || v === '') return; about[q.label] = Array.isArray(v) ? v.join(', ') : v; aboutAt[k] = now; });
+    Object.entries(d.qa || {}).forEach(([k, v]) => { if (!k.endsWith('_other') || !v) return; const q = QUESTIONS.find((x) => x.key === k.slice(0, -6)); if (!q) return; about[q.label] = [about[q.label], v].filter((x) => x && x !== 'Nothing').join(', '); aboutAt[q.key] = now; });
     if (Object.keys(about).length) { profile.about = about; profile.aboutAt = aboutAt; }
   }
   // Firestore refuses undefined; body stats are optional until the athlete answers them
@@ -3876,7 +3905,7 @@ const optionsFor = (q, p) => (q.optionsFor ? q.optionsFor(p || {}) : q.options);
 const QUESTIONS = [
   { key: 'age', label: 'Age', q: 'How old are you?', why: 'Recovery and load depend on it.', type: 'number', unit: T('years'), min: 13, max: 90, when: (p) => !p.age, apply: (v) => ({ age: v }) },
   { key: 'weight', label: 'Weight', q: 'What do you weigh?', why: 'For bodyweight exercises and energy needs.', type: 'number', unit: 'kg', min: 30, max: 250, step: 0.1, when: (p) => !p.weightKg, apply: (v) => ({ weightKg: v }) },
-  { key: 'injury', label: 'Injury history', q: 'Anything that hurts often or keeps coming back?', why: 'I\'ll keep that area safe and add prehab for it.', type: 'chips', multi: true, options: ['Nothing', 'Ankle', 'Knee', 'Hamstring', 'Groin', 'Lower back', 'Shoulder'], when: () => true },
+  { key: 'injury', label: 'Injury history', q: 'Anything that hurts often or keeps coming back?', why: 'I\'ll keep that area safe and add prehab for it.', type: 'chips', multi: true, options: ['Nothing', 'Ankle', 'Calf or Achilles', 'Knee', 'Hamstring', 'Groin', 'Hip', 'Lower back', 'Upper back', 'Neck', 'Shoulder', 'Elbow', 'Wrist'], other: 'Something else? Write it here', when: () => true },
   { key: 'club', label: 'Club', q: 'Which club or team do you play for?', why: 'So I can plan around your team\'s season.', type: 'text', placeholder: 'e.g. Flying Rabbits', when: (p) => isTeamSport(p) || (p.dayPrefs && Object.values(p.dayPrefs).some((x) => x.some((y) => y.focus === 'skills'))) },
   { key: 'playlevel', label: 'Plays at', q: 'At what level do you play?', why: 'Higher levels need more speed and repeat-sprint work.', type: 'chips', options: ['Recreational league', 'Club team', 'Top club or national team'], when: (p) => isTeamSport(p) },
   { key: 'weak', label: 'Wants to improve most', q: 'What do you most want to get better at on the field?', why: 'It becomes the focus of your speed and gym days.', type: 'chips', options: ['First step', 'Top speed', 'Lasting a whole game', 'Jumping', 'Change of direction', 'Throwing power'], optionsFor: (p) => (isUlt(p) ? ['First step', 'Top speed', 'Lasting a whole game', 'Jumping', 'Change of direction', 'Throwing power'] : (p.sports || [])[0] === 'Volleyball' ? ['Jumping', 'First step', 'Lasting a whole game', 'Shoulder strength', 'Change of direction'] : ['First step', 'Top speed', 'Lasting a whole game', 'Jumping', 'Change of direction', 'Strength in duels']), when: (p) => isTeamSport(p) },
@@ -3911,7 +3940,7 @@ function questionCard(forced, onDone) {
   const n = forced ? { q: forced, left: 0 } : nextQuestion(); if (!n) return null;
   const { q } = n; const c = document.createElement('div'); c.className = 'card todaycard qod'; // never trimmed: this is how Yosh gets to know the athlete
   const input = q.type === 'number' ? `<div class="unit-input"><input class="input" id="qodIn" type="number" inputmode="decimal" min="${q.min}" max="${q.max}" step="${q.step || 1}"><span>${q.unit}</span></div>`
-    : q.type === 'text' ? `<input class="input" id="qodIn" maxlength="120" placeholder="${esc(T(q.placeholder || ''))}">` : '<div class="chips" id="qodChips"></div>';
+    : q.type === 'text' ? `<input class="input" id="qodIn" maxlength="120" placeholder="${esc(T(q.placeholder || ''))}">` : `<div class="chips" id="qodChips"></div>${q.other ? `<input class="input" id="qodOther" maxlength="160" style="margin-top:12px" placeholder="${esc(T(q.other))}">` : ''}`;
   c.innerHTML = `<button type="button" class="qod-head"><span class="qod-top"><span class="muted small" style="font-weight:600">${T('Getting to know you')}</span>${forced ? '' : `<span class="muted small">${n.left} ${T('left')}</span>`}</span><strong class="qod-q">${esc(T(q.q))}</strong><span class="qod-open">${T('Answer')} ›</span></button><div class="qod-more"><div class="muted small">${esc(T(q.why))}</div><div style="margin-top:10px">${input}</div><div class="qod-act">${q.type === 'chips' || q.type === 'action' ? '' : `<button class="btn sm" id="qodSave">${T('Save')}</button>`}${q.type === 'chips' && q.multi ? `<button class="btn sm" id="qodSave">${T('Save')}</button>` : ''}<button class="btn sm ghost" id="qodLater">${T('Not now')}</button></div></div>`;
   // on Today it starts as one line, so the screen still fits; tap to answer
   if (!forced) c.classList.add('collapsed');
@@ -3940,7 +3969,11 @@ function questionCard(forced, onDone) {
     }; w.append(b); });
   }
   if ($('#qodSave', c)) $('#qodSave', c).onclick = () => {
-    if (q.type === 'chips') { if (!picked.length) { toast(T('Pick at least one option.')); return; } save(picked.join(', ')); return; }
+    if (q.type === 'chips') {
+      const extra = ($('#qodOther', c)?.value || '').trim();
+      const all = [...picked.filter((x) => !(extra && x === 'Nothing')), extra].filter(Boolean);
+      if (!all.length) { toast(T('Pick at least one option.')); return; } save(all.join(', ')); return;
+    }
     const raw = $('#qodIn', c).value.trim();
     if (q.type === 'number') { const v = parseFloat(raw.replace(',', '.')); if (!(v >= q.min && v <= q.max)) { toast(T('Check the number.')); return; } save(v); return; }
     if (!raw) { toast(T('Write a few words first.')); return; } save(raw);
