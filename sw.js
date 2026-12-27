@@ -1,6 +1,6 @@
 // Yosh service worker — app shell cache + push handling
-const CACHE_NAME = 'cadence-v83';
-const SHELL = ['/', '/index.html', '/i18n.js', '/exercise-steps-i18n.json', '/manifest.json', '/icon.svg', '/apple-touch-icon.png', '/icon-192.png', '/privacy.html', '/terms.html'];
+const CACHE_NAME = 'cadence-v84';
+const SHELL = ['/', '/index.html', '/i18n.js', '/exercise-steps-i18n.json', '/manifest.json', '/icon.svg', '/apple-touch-icon.png', '/icon-192.png', '/badge-96.png', '/privacy.html', '/terms.html'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE_NAME).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -35,8 +35,9 @@ self.addEventListener('push', (e) => {
   try { data = { ...data, ...e.data.json() }; } catch (_) {}
   e.waitUntil(self.registration.showNotification(data.title, {
     body: data.body,
-    icon: '/icon.svg',
-    badge: '/icon.svg',
+    icon: '/icon-192.png', // Android notifications cannot draw SVG: it falls back to the Chrome logo
+    // status-bar icon: Android uses only the transparency, so white shape, no background
+    badge: '/badge-96.png',
     data: { url: data.url },
   }));
 });
