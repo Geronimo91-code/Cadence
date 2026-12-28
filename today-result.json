@@ -1,22 +1,27 @@
 {
   "scroll": 844,
   "view": 844,
-  "cols": 0,
-  "state": "next week ready",
+  "cols": 7,
+  "state": "week in progress",
   "blocks": [
     "DIV:32",
-    "card amber:108"
+    "card:104",
+    "card todaycard:87",
+    "card todaycard nextup:75",
+    "card todaycard:116",
+    "card todaycard:72",
+    "card sage todaycard:106"
   ],
   "tabsDiag": [
     {
-      "at": "2026-12-28T07:52:10.562Z",
+      "at": "2026-12-28T13:53:10.166Z",
       "step": "today",
       "errors": [],
       "console": [],
       "failure": "\u001b[31mTimed out 5000ms waiting for \u001b[39m\u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nLocator: locator('#topTitle')\nExpected string: \u001b[32m\"Today\"\u001b[39m\nReceived string: \u001b[31m\"Monday 28 December\"\u001b[39m\nCall log:\n  \u001b[2m- expect.toHaveText with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for locator('#topTitle')\u001b[22m\n\u001b[2m  -   locator resolved to <h2 id=\"topTitle\" class=\"top-date\" data-i18n=\"Today\">Monday 28 December</h2>\u001b[22m\n\u001b[2m  -   unexpected value \"Monday 28 December\"\u001b[22m\n\u001b[2m  -   locator resolved to <h2 id=\"topTitle\" class=\"top-date\" data-i18n=\"Today\""
     },
     {
-      "at": "2026-12-28T07:52:19.253Z",
+      "at": "2026-12-28T13:53:20.372Z",
       "step": "today",
       "errors": [],
       "console": [],
@@ -24,7 +29,7 @@
     }
   ],
   "rulesStatus": {
-    "at": "2026-12-28T07:52:13.502Z",
+    "at": "2026-12-28T13:53:14.377Z",
     "rules": "unchanged",
     "codesAdded": 0,
     "error": null
