@@ -553,7 +553,20 @@ textarea.input { min-height: 90px; resize: vertical; }
 .addex:hover { background: var(--sage-2); }
 .swapbar { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
 .swapbar .chip { font-size: .82rem; padding: 6px 11px; }
-.dlg { position: fixed; inset: 0; background: var(--scrim); display: grid; place-items: end center; z-index: 60; }
+/* ready-made list: exercises or whole sessions, writing your own stays at the bottom */
+.dlg .panel.pick { display: flex; flex-direction: column; max-height: 88vh; max-height: 88dvh; padding-bottom: calc(14px + env(safe-area-inset-bottom)); }
+.pick .pick-groups { display: flex; gap: 8px; overflow-x: auto; margin: 12px -20px 4px; padding: 0 20px 6px; flex: 0 0 auto; scrollbar-width: none; }
+.pick .pick-groups::-webkit-scrollbar { display: none; }
+.pick .pick-groups .chip { flex: 0 0 auto; font-size: .88rem; padding: 8px 13px; }
+.pick .pick-list { overflow-y: auto; flex: 1 1 auto; min-height: 120px; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+.pick .pick-it { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 9px 0; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--ink); }
+.pick .pick-it > span { min-width: 0; } .pick .pick-it b { display: block; font-weight: 600; } .pick .pick-it small { display: block; color: var(--ink-2); font-size: .82rem; }
+.pick .pick-ph { width: 56px; height: 44px; border-radius: 10px; background: var(--sage); object-fit: cover; flex: 0 0 auto; }
+.pick .pick-foot { flex: 0 0 auto; display: flex; gap: 10px; padding-top: 12px; border-top: 1px solid var(--line); }
+.draft-note { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.draft-note.hidden { display: none; }
+.draft-note button { flex: 0 0 auto; text-decoration: underline; background: none; border: 0; color: inherit; font: inherit; padding: 6px 0; }
+.dlg { position: fixed; inset: 0; background: var(--scrim); display: grid; grid-template-columns: minmax(0, 1fr); place-items: end center; z-index: 60; }
 .dlg .panel { background: var(--bg); width: 100%; max-width: 560px; border-radius: var(--r-l) var(--r-l) 0 0; padding: 20px 20px calc(20px + env(safe-area-inset-bottom)); }
 .dlg .row { gap: 10px; }
 .lasttime { font-size: .82rem; color: var(--ink-2); margin-top: 4px; }
@@ -2971,6 +2984,105 @@ function openRebuild() {
   };
 }
 
+// ---- unsaved session changes, kept on this device (keys start with cadence. so signing out wipes them) ----
+const DRAFT_PREFIX = 'cadence.draft.';
+function writeDraft(key, v) { try { localStorage.setItem(key, JSON.stringify(v)); } catch (_) { /* storage full or blocked */ } }
+function dropDraft(key) { try { localStorage.removeItem(key); } catch (_) { /* blocked */ } }
+function readDraft(key, plan, log) {
+  try {
+    Object.keys(localStorage).filter((k) => k.startsWith(DRAFT_PREFIX)).forEach((k) => { let at = 0; try { at = JSON.parse(localStorage.getItem(k)).at; } catch (_) { /* unreadable: drop */ } if (!(at > Date.now() - 21 * 864e5)) localStorage.removeItem(k); });
+    const v = JSON.parse(localStorage.getItem(key) || 'null');
+    if (!v || !Array.isArray(v.draft?.exercises) || v.log !== log) return null; // saved elsewhere since: that log is newer
+    // the plan was rewritten since: keep only work already done
+    return v.plan === plan || v.draft.exercises.some((x) => (x.sets || []).some((st) => st.done)) ? v.draft : null;
+  } catch (_) { return null; }
+}
+
+// ---- ready-made exercises and sessions (names as in EXERCISE_LIBRARY in api/_lib.js, checked by check-media.mjs) ----
+const PICK_GROUPS = [
+  ['legs', 'Legs', ['Back squat', 'Front squat', 'Goblet squat', 'Split squat', 'Bulgarian split squat', 'Step-up', 'Leg press', 'Walking lunge', 'Romanian deadlift', 'Deadlift', 'Trap bar deadlift', 'Single-leg RDL', 'Hip thrust', 'Glute bridge', 'Hamstring curl', 'Nordic curl', 'Back extension', 'Calf raise']],
+  ['push', 'Chest and shoulders', ['Bench press', 'Incline bench press', 'Push-up', 'Overhead press', 'Dumbbell shoulder press', 'Push press', 'Landmine press', 'Dip']],
+  ['pull', 'Upper back and arms', ['Pull-up', 'Chin-up', 'Lat pulldown', 'Barbell row', 'Dumbbell row', 'Seated cable row', 'Face pull', 'Band pull-apart']],
+  ['core', 'Core', ['Plank', 'Side plank', 'Dead bug', 'Pallof press', 'Hanging knee raise', 'Ab wheel rollout', 'Hollow hold', 'Copenhagen plank', 'Cable woodchop', 'Medicine ball slam', 'Medicine ball rotational throw']],
+  ['power', 'Jumps and power', ['Box jump', 'Broad jump', 'Depth jump', 'Pogo hop', 'Kettlebell swing', 'Kettlebell snatch', 'Power clean', 'Hang clean', 'Clean pull', 'Push jerk']],
+  ['speed', 'Speed', ['Sprint 10 m', 'Sprint 20 m', 'Sprint 30 m', 'Sprint 40 m', 'Flying sprint', 'Acceleration wall drill', 'A-skip', 'B-skip', 'High knees', 'Bounding', 'Sled push', 'Sled sprint', 'Resisted sprint', 'Hill sprint']],
+  ['agility', 'Agility', ['5-10-5 shuttle', 'T-drill', 'L-drill', 'Ladder quick feet', 'Cone cutting drill', 'Reactive cut drill', 'Lateral shuffle', 'Crossover run', 'Backpedal to sprint', 'Zig-zag run']],
+  ['cond', 'Conditioning', ['Easy run', 'Tempo run', 'Interval run 400 m', 'Interval run 800 m', 'Fartlek run', 'Shuttle run repeats', 'Bike intervals', 'Rowing intervals', 'Assault bike sprints', 'Circuit conditioning']],
+  ['mob', 'Mobility', ['Hip flexor stretch', 'Couch stretch', '90/90 hip switch', 'Hamstring stretch', 'Ankle dorsiflexion drill', 'Thoracic rotation', 'Cat-cow', "World's greatest stretch", 'Shoulder dislocate', 'Foam roll quads', 'Foam roll glutes', 'Foam roll upper back']],
+  ['warm', 'Warm-up', ['Leg swings', 'Hip circles', 'Walking knee hug', 'Walking quad pull', 'Inchworm', 'Glute bridge march', 'Banded lateral walk', 'Arm circles', 'Jumping jacks', 'Skip drills', 'Easy jog', 'Dynamic lunge with twist']],
+];
+// [exercise, sets, reps, rest in seconds]
+const PICK_WORKOUTS = [
+  { g: 'legs', name: 'Leg strength', min: 50, ex: [['Back squat', 4, '6', 150], ['Romanian deadlift', 3, '8', 120], ['Walking lunge', 3, '10 each', 90], ['Hamstring curl', 3, '10', 60], ['Calf raise', 3, '12', 60]] },
+  { g: 'legs', name: 'Single-leg day', min: 45, ex: [['Bulgarian split squat', 3, '8 each', 90], ['Single-leg RDL', 3, '8 each', 90], ['Step-up', 3, '10 each', 60], ['Hip thrust', 3, '10', 90], ['Copenhagen plank', 2, '20 s', 45]] },
+  { g: 'legs', name: 'Legs without equipment', min: 30, ex: [['Split squat', 3, '12 each', 60], ['Glute bridge', 3, '15', 45], ['Walking lunge', 3, '12 each', 60], ['Calf raise', 3, '20', 45], ['Side plank', 2, '30 s', 30]] },
+  { g: 'push', name: 'Chest and shoulders', min: 45, ex: [['Bench press', 4, '6', 150], ['Dumbbell shoulder press', 3, '8', 90], ['Incline bench press', 3, '10', 90], ['Push-up', 3, '12', 60], ['Face pull', 3, '15', 60]] },
+  { g: 'pull', name: 'Back and arms', min: 45, ex: [['Pull-up', 4, '6', 120], ['Barbell row', 3, '8', 90], ['Lat pulldown', 3, '10', 60], ['Seated cable row', 3, '10', 60], ['Face pull', 3, '15', 60]] },
+  { g: 'full', name: 'Full body', min: 50, ex: [['Goblet squat', 3, '10', 90], ['Romanian deadlift', 3, '8', 120], ['Bench press', 3, '8', 90], ['Dumbbell row', 3, '10', 60], ['Plank', 3, '40 s', 45]] },
+  { g: 'full', name: 'Short full body', min: 25, ex: [['Goblet squat', 3, '10', 60], ['Push-up', 3, '10', 45], ['Dumbbell row', 3, '10', 45], ['Dead bug', 2, '10', 30]] },
+  { g: 'core', name: 'Core', min: 20, ex: [['Dead bug', 3, '10', 30], ['Side plank', 3, '30 s', 30], ['Pallof press', 3, '10 each', 45], ['Hollow hold', 3, '20 s', 45]] },
+  { g: 'power', name: 'Jumps and power', min: 40, ex: [['Pogo hop', 3, '15', 60], ['Box jump', 4, '4', 90], ['Broad jump', 4, '3', 90], ['Kettlebell swing', 4, '10', 90]] },
+  { g: 'speed', name: 'Acceleration', min: 40, ex: [['A-skip', 2, '20 m', 45], ['Acceleration wall drill', 3, '6 each', 45], ['Sprint 10 m', 5, '10 m', 90], ['Sprint 20 m', 4, '20 m', 120]] },
+  { g: 'speed', name: 'Top speed', min: 45, ex: [['A-skip', 2, '20 m', 45], ['Bounding', 3, '20 m', 90], ['Flying sprint', 4, '20 m', 180], ['Sprint 40 m', 3, '40 m', 180]] },
+  { g: 'agility', name: 'Change of direction', min: 40, ex: [['Ladder quick feet', 3, '20 s', 45], ['Lateral shuffle', 3, '10 m', 60], ['5-10-5 shuttle', 4, '1', 90], ['T-drill', 3, '1', 120]] },
+  { g: 'cond', name: 'Bike intervals', min: 35, ex: [['Bike intervals', 6, '2 min', 120]] },
+  { g: 'cond', name: 'Easy run', min: 35, ex: [['Easy run', 1, '35 min', 0]] },
+  { g: 'cond', name: 'Running intervals', min: 40, ex: [['Interval run 400 m', 6, '400 m', 120]] },
+  { g: 'mob', name: 'Full-body mobility', min: 20, ex: [["World's greatest stretch", 2, '5 each', 0], ['Hip flexor stretch', 2, '40 s', 0], ['90/90 hip switch', 2, '8 each', 0], ['Thoracic rotation', 2, '8 each', 0], ['Cat-cow', 2, '10', 0]] },
+];
+function exGroup(name) {
+  const n = normName(name);
+  const hit = PICK_GROUPS.find(([, , list]) => list.some((x) => normName(x) === n)); if (hit) return hit[0];
+  const t = String(name || '').toLowerCase();
+  // hand-written names, in the app's languages where that is cheap
+  return [['mob', /stretch|mobil|foam|rocks?\b|esnet/], ['cond', /\b(run|jog|bike|cycl|walk|swim|interval|erg)|koşu|bisiklet|yürüyüş/], ['speed', /sprint/], ['power', /jump|hop\b|clean|snatch|jerk|swing/], ['core', /plank|core|\babs?\b|crunch|sit-?up|karın/],
+    ['legs', /squat|lunge|\bleg|quad|hamstring|glute|calf|deadlift|\brdl\b|\bhip|bacak|baldır|kalça/], ['push', /bench|chest|shoulder|press|push|dips?\b|tricep|göğüs|omuz/], ['pull', /\brow|pull|\blat\b|back\b|bicep|curl|sırt/]].find(([, re]) => re.test(t))?.[0] || null;
+}
+// what the session mostly trains
+function sessGroup(sess) {
+  const by = { speed: 'speed', conditioning: 'cond', mobility: 'mob' }[sess.type]; if (by) return by;
+  const n = {}; (sess.exercises || []).forEach((x) => { const g = exGroup(x.name); if (g) n[g] = (n[g] || 0) + 1; });
+  return Object.entries(n).sort((a, b) => b[1] - a[1])[0]?.[0] || 'legs';
+}
+const lastLoad = (name) => { const sets = exHistory?.get((name || '').trim().toLowerCase())?.sets; return sets?.[sets.length - 1]?.load ?? null; };
+function openPicker({ title, groups, group, rows, onRow, onOwn }) {
+  const dlg = document.createElement('div'); dlg.className = 'dlg for-session';
+  dlg.innerHTML = `<div class="panel pick" role="dialog" aria-label="${esc(title)}"><h3>${esc(title)}</h3>
+    <div class="pick-groups">${groups.map(([k, l]) => `<button type="button" class="chip" data-g="${k}">${esc(T(l))}</button>`).join('')}</div>
+    <div class="pick-list"></div>
+    <div class="pick-foot"><button class="btn secondary" data-cancel>${T('Cancel')}</button><button class="btn" data-own>✎ ${T('Write my own')}</button></div></div>`;
+  document.body.append(dlg);
+  const close = () => dlg.remove(); const list = $('.pick-list', dlg);
+  const paint = (g) => {
+    $$('[data-g]', dlg).forEach((b) => { const on = b.dataset.g === g; b.setAttribute('aria-pressed', on); if (on) b.parentElement.scrollLeft = b.offsetLeft - b.parentElement.offsetLeft - 20; });
+    list.innerHTML = rows(g); list.scrollTop = 0;
+    $$('[data-row]', list).forEach((b) => { b.onclick = () => { close(); onRow(b.dataset.row); }; });
+  };
+  $$('[data-g]', dlg).forEach((b) => { b.onclick = () => paint(b.dataset.g); });
+  dlg.onclick = (e) => { if (e.target === dlg) close(); };
+  $('[data-cancel]', dlg).onclick = close;
+  $('[data-own]', dlg).onclick = () => { close(); onOwn(); };
+  paint(groups.some(([k]) => k === group) ? group : groups[0][0]);
+}
+async function pickExercise({ title, group, current = '', own, onPick }) {
+  const media = await loadMedia();
+  openPicker({ title, group, groups: PICK_GROUPS,
+    rows: (g) => PICK_GROUPS.find(([k]) => k === g)[2].filter((x) => normName(x) !== normName(current)).map((x) => {
+      const m = media.get(normName(x)); const kg = lastLoad(x);
+      const sub = [...(m ? m.primary.map((k) => T(MUSCLES[k] || k)) : []), kg ? `${T('Last time')}: ${kg} kg` : ''].filter(Boolean).join(' · ');
+      return `<button type="button" class="pick-it" data-row="${esc(x)}">${m && m.images ? `<img class="pick-ph" src="/exercises/${encodeURIComponent(m.id)}/0.webp" alt="" loading="lazy">` : '<span class="pick-ph"></span>'}<span><b>${esc(x)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</span></button>`;
+    }).join(''),
+    onRow: (x) => onPick(x, true),
+    onOwn: () => askText(own, current, (v) => onPick(v, false)) });
+}
+function pickWorkout({ group, onPick, onOwn }) {
+  const label = Object.fromEntries(PICK_GROUPS.map(([k, l]) => [k, l])); label.full = 'Full body';
+  openPicker({ title: T('Choose a session'), group, groups: [...new Set(PICK_WORKOUTS.map((w) => w.g))].map((k) => [k, label[k]]),
+    rows: (g) => PICK_WORKOUTS.map((w, i) => (w.g !== g ? '' : `<button type="button" class="pick-it" data-row="${i}"><span><b>${esc(T(w.name))}</b><small>${w.min} ${T('min')} · ${w.ex.map(([n, s, r]) => esc(n) + (w.ex.length > 1 ? '' : ` ${s}×${esc(r)}`)).join(', ')}</small></span></button>`)).join(''),
+    onRow: (i) => onPick(PICK_WORKOUTS[i]),
+    onOwn: () => askText(T('What did you do instead of this session?'), '', onOwn) });
+}
+
 function openSession(raw, weekIdOverride, logOverride) {
   track('session_open');
   const wk = weekIdOverride || state.plan?.weekId;
@@ -2984,7 +3096,7 @@ function openSession(raw, weekIdOverride, logOverride) {
   const svgCheck = '<svg viewBox="0 0 24 24"><path d="M5 12l5 5L20 7"/></svg>';
 
   // Draft: from existing log if it has set data, otherwise from the prescription
-  const draft = existing && Array.isArray(existing.exercises) ? JSON.parse(JSON.stringify(existing)) : {
+  let draft = existing && Array.isArray(existing.exercises) ? JSON.parse(JSON.stringify(existing)) : {
     status: existing?.status || null, readiness: existing?.readiness || null, durationMin: existing?.durationMin || sess.durationMin, sessionRpe: existing?.sessionRpe || null, note: existing?.note || '',
     exercises: sess.exercises.map((x) => {
       const hist = exHistory?.get((x.name || '').trim().toLowerCase());
@@ -2995,6 +3107,15 @@ function openSession(raw, weekIdOverride, logOverride) {
         sets: Array.from({ length: Math.max(1, x.sets || 1) }, () => ({ reps: repsFromPrescription(x.reps), load: load ?? null, done: false })) };
     }),
   };
+  // Changes are kept on this device as they are made, so leaving the session before "Save session" loses nothing
+  const draftKey = DRAFT_PREFIX + state.user.uid + '.' + sessionKey(wk, sess.day, sess.slot || 0);
+  const normDraft = (d) => JSON.stringify({ ...d, note: String(d.note || '').trim(), durationMin: Number(d.durationMin) || 0 });
+  const untouched = normDraft(draft);
+  const draftPlan = JSON.stringify([sess.title, sess.exercises.map((x) => [x.name, x.sets, x.reps])]);
+  const draftLog = existing ? String(existing.updatedAt || existing.loggedAt || '') : '';
+  const kept = readDraft(draftKey, draftPlan, draftLog);
+  if (kept) draft = kept;
+  let draftClosed = false;
 
   sheet.innerHTML = `<div class="container">
     <div class="sheet-top"><button class="btn ghost sm" id="btnCloseSheet">‹ ${T('Back')}</button><h2>${T(DAYS[sess.day])}${wk !== isoWeekId() ? ' · ' + weekLabel(wk) : ''}</h2></div>
@@ -3010,9 +3131,11 @@ function openSession(raw, weekIdOverride, logOverride) {
       ${[['fresh', '⚡', 'Fresh'], ['normal', '🙂', 'Normal'], ['tired', '😮‍💨', 'Tired'], ['sore', '🤕', 'Sore']].map(([v, e, l]) => `<button type="button" data-r="${v}"><span class="e">${e}</span>${T(l)}</button>`).join('')}
     </div><div id="readinessTip"></div></div>
     <div class="block"><h3>${T('Warm-up')}</h3>${list(sess.warmup)}</div>
-    <div class="block"><h3>${T('Main work')}</h3><p class="muted small" style="margin-bottom:4px">${sess.exercises.length ? T('Reps and load are prefilled from the plan. Change them to what you did and tap ✓ per set.') : T('Follow your club session, then log how it went below.')}</p><div id="logEx"></div>
+    <div class="block"><h3>${T('Main work')}</h3><p class="muted small" style="margin-bottom:4px">${sess.exercises.length ? T('Reps and load are prefilled from the plan. Change them to what you did and tap ✓ per set.') : T('Follow your club session, then log how it went below.')}</p>
+      <div class="tip draft-note hidden" id="draftNote"><span>${T('Your changes are kept on this phone. Tap Save session when you are done.')}</span><button type="button" id="btnDraftReset">${T('Undo')}</button></div>
+      <div class="intent hidden" id="replLine"></div><div id="logEx"></div>
       <button class="addex" id="btnAddEx">${T('+ Add an exercise I did')}</button>
-      <div class="swapbar"><button class="chip" id="btnDidSomethingElse">${T('I did something else entirely')}</button></div></div>
+      <div class="swapbar"><button class="chip" id="btnDidSomethingElse">${T('Do a different session')}</button></div></div>
     <div class="block"><h3>${T('Cool-down')}</h3>${list(sess.cooldown)}</div>
     <div class="block">
       <div class="field"><label>${T('How hard was the whole session? (RPE 1–10)')} <button type="button" class="btn ghost sm" id="btnRpeInfo" style="padding:2px 8px;color:var(--green)">${T('What is RPE?')}</button></label><div class="rpe" id="sessRpe"></div></div>
@@ -3023,10 +3146,25 @@ function openSession(raw, weekIdOverride, logOverride) {
     </div>
   </div>`;
   document.body.append(sheet); document.body.style.overflow = 'hidden';
-  const close = () => { stopRest(); sheet.remove(); document.body.style.overflow = ''; if (state.view) navigate(state.view); };
+  const close = () => { keepDraft(); draftClosed = true; $$('.dlg.for-session').forEach((d) => d.remove()); stopRest(); sheet.remove(); document.body.style.overflow = ''; if (state.view) navigate(state.view); };
   $('#btnCloseSheet', sheet).onclick = () => history.back();
   sheet.addEventListener('keydown', (e) => { if (e.key === 'Escape') history.back(); });
   registerSheet(close);
+  const keepDraft = () => {
+    if (draftClosed) return;
+    draft.note = $('#logNote', sheet).value; draft.durationMin = Number($('#logDur', sheet).value) || 0;
+    const changed = normDraft(draft) !== untouched;
+    if (changed) writeDraft(draftKey, { at: Date.now(), plan: draftPlan, log: draftLog, draft }); else dropDraft(draftKey);
+    $('#draftNote', sheet).classList.toggle('hidden', !changed);
+  };
+  // bubbling: the control's own handler has already changed the draft by the time these run
+  sheet.addEventListener('input', keepDraft); sheet.addEventListener('click', keepDraft);
+  $('#btnDraftReset', sheet).onclick = (ev) => {
+    ev.stopPropagation();
+    if (!window.confirm(T('Undo your changes and go back to the saved version?'))) return;
+    dropDraft(draftKey); draftClosed = true;
+    history.back(); setTimeout(() => openSession(raw, weekIdOverride, logOverride), 250);
+  };
   if ($('#btnUnease', sheet)) $('#btnUnease', sheet).onclick = async (ev) => {
     const b = ev.currentTarget; b.disabled = true;
     try {
@@ -3058,10 +3196,14 @@ function openSession(raw, weekIdOverride, logOverride) {
   paintReadiness();
 
   const exWrap = $('#logEx', sheet);
+  // by name, not position: rows can be removed or replaced
+  const planFor = (ex) => (ex.swapped ? { restSec: ex.restSec || 0 } : sess.exercises.find((x) => x.name === ex.name) || {});
   const renderExercises = () => {
     exWrap.innerHTML = '';
+    const rl = $('#replLine', sheet); const repl = draft.replacedWith && draft.replacedWith !== existing?.replacedWith;
+    rl.classList.toggle('hidden', !repl); rl.textContent = repl ? T('Instead of the plan') + ': ' + draft.replacedWith : '';
     draft.exercises.forEach((ex, ei) => {
-      const px = sess.exercises[ei] || {};
+      const px = planFor(ex);
       if (ex.test && TESTS[ex.test]) {
         const t = TESTS[ex.test];
         const prev = (testHistory || []).filter((r) => r.key === ex.test).sort((a, b) => String(b.at).localeCompare(String(a.at)))[0];
@@ -3074,7 +3216,7 @@ function openSession(raw, weekIdOverride, logOverride) {
         return;
       }
       const card = document.createElement('div'); card.className = 'ex' + (ex.swapped ? ' swapped' : '');
-      card.innerHTML = `<div class="name"><span>${esc(ex.name)}</span><span class="rx">${ex.swapped ? '' : (px.sets ? px.sets + '×' : '') + esc(px.reps || '')}</span></div>
+      card.innerHTML = `<div class="name"><span>${esc(ex.name)}</span><span class="rx">${ex.swapped ? (ex.ready ? esc(ex.prescribed) : '') : (px.sets ? px.sets + '×' : '') + esc(px.reps || '')}</span></div>
         <div class="meta">${ex.swapped ? T('your change') : [px.load, rest(px.restSec)].filter(Boolean).map(esc).join(' · ')}${!ex.swapped && px.progression ? ` <span class="prog prog-${px.progression}">${px.progression === 'up' ? '↑ ' + T('up from last time') : px.progression === 'deload' ? '↓ ' + T('deload after 3 misses') : '= ' + T('same weight, finish all sets')}</span>` : ''}</div>
         ${lastTimeLine(ex.name)}
         ${!ex.swapped && px.cues ? `<div class="cues">${esc(px.cues)}</div>` : ''}
@@ -3093,8 +3235,12 @@ function openSession(raw, weekIdOverride, logOverride) {
       for (let i = 6; i <= 10; i++) { const b = document.createElement('button'); b.type = 'button'; b.textContent = 'RPE ' + i; b.setAttribute('aria-pressed', ex.rpe === i); b.onclick = () => { ex.rpe = ex.rpe === i ? null : i; $$('button', rpe).forEach((x) => x.setAttribute('aria-pressed', x === b && ex.rpe === i)); }; rpe.append(b); }
       card.append(rpe); exWrap.append(card);
     });
-    $$('[data-how]', exWrap).forEach((b) => { b.onclick = () => { const i = Number(b.dataset.how); openHowTo(draft.exercises[i].name, sess.exercises[i]?.cues); }; });
-    $$('[data-swap]', exWrap).forEach((b) => { b.onclick = () => askText(T('What did you do instead?'), draft.exercises[b.dataset.swap].name, (v) => { const ex = draft.exercises[b.dataset.swap]; ex.name = v; ex.swapped = true; renderExercises(); }); });
+    $$('[data-how]', exWrap).forEach((b) => { b.onclick = () => { const i = Number(b.dataset.how); openHowTo(draft.exercises[i].name, planFor(draft.exercises[i]).cues); }; });
+    $$('[data-swap]', exWrap).forEach((b) => { b.onclick = () => { const ex = draft.exercises[b.dataset.swap]; pickExercise({ title: T('Swap for'), current: ex.name, group: exGroup(ex.name) || sessGroup(sess), own: T('What did you do instead?'), onPick: (v, listed) => {
+      ex.restSec = planFor(ex).restSec || 0; ex.name = v; ex.swapped = true; ex.ready = false; ex.rpe = null;
+      if (listed) { const last = lastLoad(v); ex.sets.forEach((st) => { if (!st.done) st.load = last; }); } // the old movement's weight means nothing for the new one
+      renderExercises(); keepDraft();
+    } }); }; });
     $$('[data-addset]', exWrap).forEach((b) => { b.onclick = () => { const ex = draft.exercises[b.dataset.addset]; const last = ex.sets[ex.sets.length - 1] || {}; ex.sets.push({ reps: last.reps ?? null, load: last.load ?? null, done: false }); renderExercises(); }; });
     $$('[data-delset]', exWrap).forEach((b) => { b.onclick = () => { const ex = draft.exercises[b.dataset.delset]; if (ex.sets.length > 1) ex.sets.pop(); renderExercises(); }; });
     $$('[data-more]', exWrap).forEach((b) => { b.onclick = () => { const bar = b.closest('.swapbar'); const open = !bar.classList.contains('open'); bar.classList.toggle('open', open); b.setAttribute('aria-expanded', String(open)); }; });
@@ -3102,12 +3248,19 @@ function openSession(raw, weekIdOverride, logOverride) {
   };
   loadExerciseHistory().then(() => renderExercises());
   renderExercises();
-  $('#btnAddEx', sheet).onclick = () => askText(T('What else did you do?'), '', (v) => { draft.exercises.push({ name: v, prescribed: '', rpe: null, swapped: true, added: true, sets: [{ reps: null, load: null, done: true }] }); renderExercises(); });
-  $('#btnDidSomethingElse', sheet).onclick = () => askText(T('What did you do instead of this session?'), '', (v) => {
+  $('#btnAddEx', sheet).onclick = () => pickExercise({ title: T('Add an exercise'), group: sessGroup(sess), own: T('What else did you do?'), onPick: (v, listed) => {
+    draft.exercises.push({ name: v, prescribed: '', rpe: null, swapped: true, added: true, sets: [{ reps: null, load: listed ? lastLoad(v) : null, done: !listed }] }); renderExercises(); keepDraft();
+  } });
+  $('#btnDidSomethingElse', sheet).onclick = () => pickWorkout({ group: sessGroup(sess), onPick: (w) => {
+    draft.replacedWith = T(w.name);
+    draft.exercises = w.ex.map(([name, sets, reps, restSec]) => ({ name, prescribed: `${sets}×${reps}`, rpe: null, swapped: true, added: true, ready: true, restSec,
+      sets: Array.from({ length: sets }, () => ({ reps: repsFromPrescription(reps), load: lastLoad(name), done: false })) }));
+    renderExercises(); keepDraft(); toast(T('Session changed'));
+  }, onOwn: (v) => {
     draft.replacedWith = v;
     draft.exercises = [{ name: v, prescribed: '', rpe: null, swapped: true, added: true, sets: [{ reps: null, load: null, done: true }] }];
-    renderExercises(); toast(T('Logged as a different session — add the details below'));
-  });
+    renderExercises(); keepDraft(); toast(T('Logged as a different session — add the details below'));
+  } });
   const sr = $('#sessRpe', sheet);
   for (let i = 1; i <= 10; i++) { const b = document.createElement('button'); b.type = 'button'; b.textContent = i; b.setAttribute('aria-pressed', draft.sessionRpe === i); b.onclick = () => { draft.sessionRpe = draft.sessionRpe === i ? null : i; $$('button', sr).forEach((x) => x.setAttribute('aria-pressed', x === b && draft.sessionRpe === i)); }; sr.append(b); }
 
@@ -3128,12 +3281,14 @@ function openSession(raw, weekIdOverride, logOverride) {
       saveTestResults(key, wk, rec.exercises || []).catch((e) => console.error('test results', e));
       if (!navigator.onLine || (await settle(write)) === 'queued') {
         // Firestore keeps the write queued locally and sends it on reconnect
+        dropDraft(draftKey); draftClosed = true;
         state.logs[key] = rec; exHistory = null; streakCache = null;
         toast(T('Saved on this device — it will sync when you are back online'));
         history.back();
         postActivity(rec).catch(() => {});
         return;
       }
+      dropDraft(draftKey); draftClosed = true;
       if (wk === state.plan?.weekId) state.logs[key] = rec;
       exHistory = null; streakCache = null;
       postActivity(rec).catch(() => {});
@@ -3151,6 +3306,7 @@ function openSession(raw, weekIdOverride, logOverride) {
   if ($('#btnMoveSess', sheet)) $('#btnMoveSess', sheet).onclick = () => { history.back(); setTimeout(() => askDay(sess), 250); };
   $('#btnSaveLog', sheet).onclick = (ev) => save(ev.currentTarget, false);
   $('#btnSkip', sheet).onclick = (ev) => { if (existing?.status === 'skipped') return; save(ev.currentTarget, true); };
+  keepDraft();
   if (existing && !isPastWeek) sheet.querySelector('#logEx')?.scrollIntoView({ block: 'start' });
 }
 /* ============================================================
@@ -3313,7 +3469,7 @@ async function moveSession(sess, toDay) {
   } catch (e) { console.error(e); toast(T('Could not move the session.')); }
 }
 function askText(title, value, onOk) {
-  const dlg = document.createElement('div'); dlg.className = 'dlg';
+  const dlg = document.createElement('div'); dlg.className = 'dlg for-session';
   dlg.innerHTML = `<div class="panel"><h3>${esc(title)}</h3><div class="field" style="margin-top:12px"><input class="input" id="dlgIn" value="${esc(value)}" placeholder="${T('e.g. Ran 5 km instead')}"></div><div class="row"><button class="btn secondary" id="dlgCancel">${T('Cancel')}</button><button class="btn" id="dlgOk">${T('Save')}</button></div></div>`;
   document.body.append(dlg);
   const input = $('#dlgIn', dlg); input.focus(); input.select();

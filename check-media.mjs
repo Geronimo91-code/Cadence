@@ -17,6 +17,12 @@ for (const [name, v] of Object.entries(media)) {
 }
 for (const dir of fs.readdirSync('exercises')) if (!ids.has(dir)) problems.push(`orphan folder exercises/${dir}`);
 
+// the ready-made lists in the session view may only offer names the library knows
+const app = fs.readFileSync('index.html', 'utf8');
+const pick = app.slice(app.indexOf('const PICK_GROUPS'), app.indexOf('function exGroup'));
+const { PICK_GROUPS, PICK_WORKOUTS } = new Function(pick + '; return { PICK_GROUPS, PICK_WORKOUTS };')();
+for (const n of [...PICK_GROUPS.flatMap((g) => g[2]), ...PICK_WORKOUTS.flatMap((w) => w.ex.map((x) => x[0]))]) if (!names.has(n)) problems.push(`picker offers "${n}", not in EXERCISE_LIBRARY`);
+
 const bytes = fs.readdirSync('exercises').flatMap((d) => fs.readdirSync(`exercises/${d}`).map((f) => fs.statSync(`exercises/${d}/${f}`).size)).reduce((a, b) => a + b, 0);
 console.log(`${Object.keys(media).length} movements, ${(bytes / 1048576).toFixed(2)} MB of photos, ${names.size} names in the library`);
 if (problems.length) { console.error('MEDIA PROBLEMS:\n - ' + problems.join('\n - ')); process.exit(1); }
