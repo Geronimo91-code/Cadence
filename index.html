@@ -1167,6 +1167,7 @@ let sessionUid = null;
 
 // One back-button handler for every sheet, so Back closes only the sheet on top (an explainer opened from a session no longer closes the session too)
 const sheetStack = [];
+let openSess = null; // the session sheet on screen: { wk, day, slot, sheet }
 function registerSheet(onClose) { history.pushState({ sheet: true }, ''); sheetStack.push(onClose); }
 window.addEventListener('popstate', () => {
   const onClose = sheetStack.pop();
@@ -1189,6 +1190,7 @@ async function wipeThisDevice() {
 }
 
 function resetSession() {
+  openSess = null;
   Object.assign(state, freshUserState());
   exHistory = null; streakCache = null; nutDay = null; progMonths = 3; ob = { step: 0, data: {} };
   try { stopRest(); } catch (_) { /* timer not started */ }
@@ -1515,7 +1517,7 @@ async function refreshFromServer() {
   } catch (_) { return; }
   if (!state.user || state.user.uid !== uid || snapshot() === before) return;
   const busy = document.querySelector('.sheet, .build-ov') || ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
-  if (!busy && state.profile && state.view) navigate(state.view);
+  if (!busy && state.profile && state.view) { const y = window.scrollY; navigate(state.view); holdScroll(() => window.scrollY, (v) => window.scrollTo(0, v), y); }
 }
 auth.onAuthStateChanged(async (user) => {
   if (!user || sessionUid !== user.uid) resetSession();
@@ -1535,8 +1537,10 @@ auth.onAuthStateChanged(async (user) => {
   if (!state.profile) { preferCache = false; startOnboarding(); return; }
   await loadPlan();
   preferCache = false;
-  enterApp();
-  if (usedCache) setTimeout(refreshFromServer, 400);
+  const place = location.search ? null : takePlace(); // a link or notification says where to go
+  enterApp(place?.view);
+  const recheck = place && restorePlace(place);
+  if (usedCache) setTimeout(() => refreshFromServer().then(() => recheck?.()), 400);
   garminBoot();
   upgradeBackupSoon();
   autoCloseWeek();
@@ -2358,16 +2362,69 @@ function revealWeek(ov, fallback, upgraded) {
   $('#revealGo', ov).onclick = () => close(null);
   $('#revealWeek', ov).onclick = () => close('plan');
 }
-function enterApp() {
+function enterApp(view) {
   show('app');
   syncTabs();
   $('#topDate').textContent = new Date().toLocaleDateString(localeTag(), { weekday: 'long', day: 'numeric', month: 'long' });
   const params = new URLSearchParams(location.search);
-  navigate(params.get('view') || 'today');
+  navigate(params.get('view') || view || 'today');
   const deep = params.get('session');
   if (deep && state.plan) { const parts = deep.split('-'); const slot = parts.length > 3 ? Number(parts.pop()) : 0; const day = Number(parts.pop()); const sess = state.plan.sessions.find((x) => x.day === day && (x.slot || 0) === slot); if (sess && sess.type !== 'rest') openSession(sess); history.replaceState(null, '', '/'); }
 }
 $$('.tab').forEach((t) => { t.onclick = () => navigate(t.dataset.view); });
+
+// Phones close a web app in the background to free memory, and it then starts from zero. Remember the place on the way out
+// and go back to it if the app starts again soon after.
+const PLACE_KEY = 'cadence.place';
+function savePlace() {
+  if (!state.user || !state.plan || $('#app').classList.contains('hidden')) return;
+  const s = openSess && document.body.contains(openSess.sheet) ? { wk: openSess.wk, day: openSess.day, slot: openSess.slot, top: openSess.sheet.scrollTop, restEnd: restTimer ? restEnd : 0 } : null;
+  try { localStorage.setItem(PLACE_KEY, JSON.stringify({ at: Date.now(), uid: state.user.uid, view: state.view, top: window.scrollY, s })); } catch (_) { /* storage full or blocked */ }
+}
+function takePlace() {
+  try {
+    const p = JSON.parse(localStorage.getItem(PLACE_KEY) || 'null'); localStorage.removeItem(PLACE_KEY);
+    const age = Date.now() - p?.at;
+    if (!p || p.uid !== state.user.uid || !(age >= 0)) return null;
+    return age < (p.s ? 3 * 3600e3 : 30 * 60e3) ? p : null; // a workout is long; a tab is only worth returning to for a while
+  } catch (_) { return null; }
+}
+// Lists fill in after they are drawn, so keep aiming at the spot briefly; stop as soon as the person scrolls
+function holdScroll(get, set, top) {
+  if (!(top > 0)) return;
+  let stop = false; const end = () => { stop = true; };
+  ['touchstart', 'wheel', 'keydown', 'pointerdown'].forEach((e) => window.addEventListener(e, end, { once: true, passive: true }));
+  const t0 = Date.now();
+  const go = () => { if (stop) return; if (Math.abs(get() - top) > 2) set(top); if (Date.now() - t0 < 2500) setTimeout(go, 100); };
+  go();
+}
+function restorePlace(p) {
+  if (p.s && state.plan?.weekId === p.s.wk) {
+    const open = (top) => {
+      const sess = state.plan.sessions.find((x) => x.day === p.s.day && (x.slot || 0) === p.s.slot);
+      if (!sess || sess.type === 'rest') return null;
+      openSession(sess); const sheet = openSess?.sheet; if (!sheet) return null;
+      holdScroll(() => sheet.scrollTop, (y) => { sheet.scrollTop = y; }, top);
+      return JSON.stringify(sess);
+    };
+    const shown = open(p.s.top);
+    if (shown) {
+      const left = Math.ceil((p.s.restEnd - Date.now()) / 1000); if (left > 0) startRest(left);
+      // it was drawn from the offline copy: if the plan changed meanwhile, show the new version
+      return () => {
+        const now = state.plan?.sessions.find((x) => x.day === p.s.day && (x.slot || 0) === p.s.slot);
+        if (!openSess || sheetStack.length !== 1 || document.querySelector('.dlg') || !now || JSON.stringify(now) === shown || ['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
+        const top = openSess.sheet.scrollTop; const end = restTimer ? restEnd : 0;
+        window.addEventListener('popstate', () => setTimeout(() => { open(top); const l = Math.ceil((end - Date.now()) / 1000); if (l > 0) startRest(l); }, 0), { once: true });
+        history.back(); // closes the old one
+      };
+    }
+  }
+  holdScroll(() => window.scrollY, (y) => window.scrollTo(0, y), p.top);
+  return null;
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') savePlace(); else { try { localStorage.removeItem(PLACE_KEY); } catch (_) { /* blocked */ } } });
+window.addEventListener('pagehide', savePlace);
 function navigate(view) {
   track('view:' + view);
   state.view = view;
@@ -3196,7 +3253,8 @@ function openSession(raw, weekIdOverride, logOverride) {
     </div>
   </div>`;
   document.body.append(sheet); document.body.style.overflow = 'hidden';
-  const close = () => { keepDraft(); draftClosed = true; $$('.dlg.for-session').forEach((d) => d.remove()); stopRest(); sheet.remove(); document.body.style.overflow = ''; if (state.view) navigate(state.view); };
+  if (!logOverride && wk === state.plan?.weekId) openSess = { wk, day: sess.day, slot: sess.slot || 0, sheet };
+  const close = () => { if (openSess?.sheet === sheet) openSess = null; keepDraft(); draftClosed = true; $$('.dlg.for-session').forEach((d) => d.remove()); stopRest(); sheet.remove(); document.body.style.overflow = ''; if (state.view) navigate(state.view); };
   $('#btnCloseSheet', sheet).onclick = () => history.back();
   sheet.addEventListener('keydown', (e) => { if (e.key === 'Escape') history.back(); });
   registerSheet(close);
@@ -3444,6 +3502,7 @@ function openRpeInfo() {
 }
 let restTimer = null;
 let restTick = null;
+let restEnd = 0;
 // Counts to a fixed end time, not by subtracting seconds: phones pause timers while the app is in the background.
 function startRest(seconds, label) {
   stopRest();
@@ -3460,7 +3519,7 @@ function startRest(seconds, label) {
     if (navigator.vibrate) navigator.vibrate([120, 60, 120]);
     removeTimer = setTimeout(() => el.remove(), 6000);
   };
-  const run = () => { clearInterval(restTimer); restTick = tick; restTimer = setInterval(tick, 250); tick(); };
+  const run = () => { clearInterval(restTimer); restEnd = endAt; restTick = tick; restTimer = setInterval(tick, 250); tick(); };
   $('#restPlus', el).onclick = () => { clearTimeout(removeTimer); endAt = Math.max(endAt, Date.now()) + 30000; el.classList.remove('done'); run(); };
   $('#restStop', el).onclick = stopRest;
   run();
