@@ -20,6 +20,7 @@ import org.json.JSONObject;
 /** Home-screen widget: today's session and the next meal. */
 public class TodayWidget extends AppWidgetProvider {
     static final String REFRESH = "app.yosh.coach.REFRESH";
+    private static final int MEAL_DP = 150, ROOMY_DP = 190; // heights at which the meal fits, and fits next to a two-line title
     private static final int MEAL_GRACE_MIN = 60; // an unticked meal stays "next" for an hour past its time
 
     @Override public void onUpdate(Context c, AppWidgetManager m, int[] ids) { drawAll(c); RefreshJob.now(c); }
@@ -35,12 +36,13 @@ public class TodayWidget extends AppWidgetProvider {
     }
     private static void draw(Context c, AppWidgetManager m, int id) {
         int h = m.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0);
-        m.updateAppWidget(id, render(c, Store.key(c) != null, Store.feed(c), new Date(), h == 0 || h >= 130));
+        m.updateAppWidget(id, render(c, Store.key(c) != null, Store.feed(c), new Date(), h == 0 ? 160 : h));
     }
 
     /** Everything on the widget is decided here, so it can be drawn outside a launcher too. */
-    static RemoteViews render(Context c, boolean connected, String feed, Date now, boolean roomForMeal) {
+    static RemoteViews render(Context c, boolean connected, String feed, Date now, int heightDp) {
         RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.today_widget);
+        v.setInt(R.id.title, "setMaxLines", heightDp < 115 ? 1 : 2);
         v.setViewVisibility(R.id.chip, View.GONE);
         v.setViewVisibility(R.id.meal, View.GONE);
         v.setViewVisibility(R.id.refresh, connected ? View.VISIBLE : View.GONE);
@@ -50,12 +52,12 @@ public class TodayWidget extends AppWidgetProvider {
         v.setTextViewText(R.id.title, c.getString(connected ? R.string.loading : R.string.connect_title));
         v.setTextViewText(R.id.sub, connected ? "" : c.getString(R.string.connect_sub));
         if (!connected || feed == null) return v;
-        try { fill(c, v, new JSONObject(feed), now, roomForMeal); }
+        try { fill(c, v, new JSONObject(feed), now, heightDp); }
         catch (Exception e) { v.setTextViewText(R.id.title, c.getString(R.string.stale)); v.setTextViewText(R.id.sub, ""); }
         return v;
     }
 
-    private static void fill(Context c, RemoteViews v, JSONObject feed, Date now, boolean roomForMeal) throws Exception {
+    private static void fill(Context c, RemoteViews v, JSONObject feed, Date now, int heightDp) throws Exception {
         JSONObject w = feed.getJSONObject("words");
         String date = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(now);
         JSONObject day = null; JSONArray days = feed.getJSONArray("days");
@@ -86,7 +88,7 @@ public class TodayWidget extends AppWidgetProvider {
         }
 
         JSONArray meals = day.getJSONArray("meals");
-        if (!roomForMeal || meals.length() == 0) return;
+        if (heightDp < MEAL_DP || meals.length() == 0) return;
         Calendar cal = Calendar.getInstance(); cal.setTime(now);
         int clock = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE);
         JSONObject next = null; boolean allEaten = true;
@@ -98,6 +100,7 @@ public class TodayWidget extends AppWidgetProvider {
         }
         if (next == null && !allEaten) return; // late in the day with unticked meals: say nothing rather than something wrong
         v.setViewVisibility(R.id.meal, View.VISIBLE);
+        if (heightDp < ROOMY_DP) v.setInt(R.id.title, "setMaxLines", 1);
         if (next == null) { v.setTextViewText(R.id.meal_kicker, "✓"); v.setTextViewText(R.id.meal_name, w.getString("mealsDone")); return; }
         String t = next.getString("time");
         v.setTextViewText(R.id.meal_kicker, t.isEmpty() ? w.getString("meal") : w.getString("meal") + " · " + t);
