@@ -3483,12 +3483,11 @@ function askText(title, value, onOk) {
 function numOnly(v) { const m = String(v ?? '').match(/\d+(?:\.\d+)?/); return m ? Number(m[0]) : null; }
 
 // Reps can be "8", "6-8", "20-30 m" — take the first number, or nothing when it is a distance or time
+// "8 / side", "8 / bacak", "8 each": reps per side still prefill. Anything else with letters (30 s, 20 m) is not a rep count.
+const PER_SIDE = /(?:\/|\bper\b|\bher\b)?\s*(?:each(?: side| leg| arm)?|e\/s|sides?|legs?|arms?|bacak|taraf|kol|yön)\s*$/i;
 function repsFromPrescription(reps) {
-  const t = String(reps ?? '').trim();
-  if (!t || /[a-z]/i.test(t.replace(/each|per side|e\/s/gi, '').trim())) {
-    const bare = t.match(/^(\d+)(?:\s*-\s*\d+)?\s*(each|per side|e\/s)?$/i);
-    return bare ? Number(bare[1]) : null;
-  }
+  const t = String(reps ?? '').trim().replace(PER_SIDE, '').trim();
+  if (!t || /\p{L}/u.test(t)) return null;
   const m = t.match(/\d+/);
   return m ? Number(m[0]) : null;
 }
