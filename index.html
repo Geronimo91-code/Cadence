@@ -1537,7 +1537,7 @@ auth.onAuthStateChanged(async (user) => {
   if (!state.profile) { preferCache = false; startOnboarding(); return; }
   await loadPlan();
   preferCache = false;
-  const place = location.search ? null : takePlace(); // a link or notification says where to go
+  const place = /[?&](view|session)=/.test(location.search) ? null : takePlace(); // a link or notification says where to go
   enterApp(place?.view);
   const recheck = place && restorePlace(place);
   if (usedCache) setTimeout(() => refreshFromServer().then(() => recheck?.()), 400);
