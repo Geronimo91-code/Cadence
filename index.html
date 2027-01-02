@@ -562,6 +562,7 @@ textarea.input { min-height: 90px; resize: vertical; }
 .pick .pick-it { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 9px 0; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--ink); }
 .pick .pick-it > span { min-width: 0; } .pick .pick-it b { display: block; font-weight: 600; } .pick .pick-it small { display: block; color: var(--ink-2); font-size: .82rem; }
 .pick .pick-ph { width: 56px; height: 44px; border-radius: 10px; background: var(--sage); object-fit: cover; flex: 0 0 auto; }
+.pick .pick-h { font-size: .82rem; font-weight: 600; color: var(--ink-2); padding: 14px 0 4px; }
 .pick .pick-foot { flex: 0 0 auto; display: flex; gap: 10px; padding-top: 12px; border-top: 1px solid var(--line); }
 .draft-note { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .draft-note.hidden { display: none; }
@@ -3011,6 +3012,48 @@ const PICK_GROUPS = [
   ['mob', 'Mobility', ['Hip flexor stretch', 'Couch stretch', '90/90 hip switch', 'Hamstring stretch', 'Ankle dorsiflexion drill', 'Thoracic rotation', 'Cat-cow', "World's greatest stretch", 'Shoulder dislocate', 'Foam roll quads', 'Foam roll glutes', 'Foam roll upper back']],
   ['warm', 'Warm-up', ['Leg swings', 'Hip circles', 'Walking knee hug', 'Walking quad pull', 'Inchworm', 'Glute bridge march', 'Banded lateral walk', 'Arm circles', 'Jumping jacks', 'Skip drills', 'Easy jog', 'Dynamic lunge with twist']],
 ];
+// Swap suggestions: [hand-written names it also covers, same movement, next closest]. First match wins.
+const SIMILAR = [
+  [/(ham|leg|nordic).*curl/, ['Hamstring curl', 'Nordic curl'], ['Romanian deadlift', 'Single-leg RDL', 'Back extension', 'Glute bridge', 'Hip thrust']],
+  [/deadlift|\brdl\b|good ?morning|back extension/, ['Romanian deadlift', 'Single-leg RDL', 'Trap bar deadlift', 'Deadlift', 'Back extension'], ['Hamstring curl', 'Hip thrust', 'Kettlebell swing']],
+  [/thrust|glute|bridge/, ['Hip thrust', 'Glute bridge'], ['Romanian deadlift', 'Single-leg RDL', 'Back extension', 'Kettlebell swing']],
+  [/split squat|lunge|step ?up|single leg (squat|press)/, ['Bulgarian split squat', 'Split squat', 'Walking lunge', 'Step-up'], ['Leg press', 'Goblet squat']],
+  [/squat|leg (press|extension)/, ['Back squat', 'Front squat', 'Goblet squat', 'Leg press'], ['Bulgarian split squat', 'Split squat', 'Step-up', 'Walking lunge']],
+  [/calf/, ['Calf raise'], ['Pogo hop']],
+  [/adduct|copenhagen/, ['Copenhagen plank'], ['Side plank']],
+  [/bench|push ?up|\bdip\b|chest/, ['Bench press', 'Incline bench press', 'Push-up', 'Dip'], ['Landmine press', 'Dumbbell shoulder press']],
+  [/overhead press|shoulder press|landmine|push press/, ['Dumbbell shoulder press', 'Overhead press', 'Landmine press', 'Push press'], ['Incline bench press', 'Push-up']],
+  [/pull ?up|chin ?up|pull ?down/, ['Lat pulldown', 'Pull-up', 'Chin-up'], ['Seated cable row', 'Dumbbell row']],
+  [/face pull|pull apart|rear delt/, ['Face pull', 'Band pull-apart'], ['Seated cable row', 'Dumbbell row']],
+  [/\brow\b/, ['Dumbbell row', 'Seated cable row', 'Barbell row'], ['Lat pulldown', 'Face pull']],
+  [/side plank/, ['Side plank', 'Copenhagen plank'], ['Pallof press', 'Plank']],
+  [/plank|dead ?bug|hollow|ab wheel|rollout/, ['Dead bug', 'Plank', 'Hollow hold', 'Ab wheel rollout'], ['Pallof press', 'Hanging knee raise', 'Side plank']],
+  [/pallof|woodchop|rotational/, ['Pallof press', 'Cable woodchop', 'Medicine ball rotational throw'], ['Side plank', 'Dead bug']],
+  [/knee raise|leg raise/, ['Hanging knee raise'], ['Hollow hold', 'Ab wheel rollout', 'Dead bug']],
+  [/ball slam/, ['Medicine ball slam'], ['Medicine ball rotational throw', 'Kettlebell swing']],
+  [/jump|hop\b/, ['Box jump', 'Broad jump', 'Depth jump', 'Pogo hop'], ['Kettlebell swing', 'Bounding']],
+  [/clean|snatch|jerk/, ['Power clean', 'Hang clean', 'Clean pull', 'Kettlebell snatch', 'Push jerk'], ['Kettlebell swing', 'Box jump']],
+  [/swing$/, ['Kettlebell swing'], ['Kettlebell snatch', 'Clean pull', 'Broad jump', 'Hip thrust', 'Romanian deadlift']],
+  [/sled|resisted|hill sprint/, ['Sled sprint', 'Resisted sprint', 'Hill sprint', 'Sled push'], ['Sprint 10 m', 'Sprint 20 m']],
+  [/flying|sprint (30|40)|bounding/, ['Flying sprint', 'Sprint 40 m', 'Sprint 30 m'], ['Bounding', 'Sprint 20 m']],
+  [/sprint (10|20)|wall drill/, ['Sprint 10 m', 'Sprint 20 m', 'Acceleration wall drill'], ['Hill sprint', 'Resisted sprint', 'Sled sprint', 'Sprint 30 m']],
+  [/skip|high knee/, ['A-skip', 'B-skip', 'High knees'], ['Bounding', 'Acceleration wall drill']],
+  [/shuttle$|drill.*cone|\b[tl] drill|zig ?zag/, ['5-10-5 shuttle', 'T-drill', 'L-drill', 'Zig-zag run'], ['Cone cutting drill', 'Reactive cut drill']],
+  [/cut/, ['Cone cutting drill', 'Reactive cut drill'], ['Zig-zag run', '5-10-5 shuttle', 'L-drill']],
+  [/shuffle|crossover|backpedal|ladder/, ['Lateral shuffle', 'Crossover run', 'Backpedal to sprint', 'Ladder quick feet'], ['T-drill', 'Zig-zag run']],
+  [/bike|rowing|cycl/, ['Bike intervals', 'Rowing intervals', 'Assault bike sprints'], ['Circuit conditioning', 'Interval run 400 m']],
+  [/interval run|shuttle run|fartlek/, ['Interval run 400 m', 'Interval run 800 m', 'Shuttle run repeats', 'Fartlek run'], ['Bike intervals', 'Rowing intervals', 'Tempo run']],
+  [/(easy|tempo) (run|jog)/, ['Easy run', 'Tempo run', 'Fartlek run'], ['Interval run 800 m', 'Bike intervals']],
+  [/hip flexor|couch|quad/, ['Hip flexor stretch', 'Couch stretch'], ['Foam roll quads', "World's greatest stretch"]],
+  [/90 90|hip switch|greatest/, ['90/90 hip switch', "World's greatest stretch"], ['Hip flexor stretch', 'Foam roll glutes']],
+  [/thoracic|cat cow|upper back|dislocate/, ['Thoracic rotation', 'Cat-cow', 'Foam roll upper back', 'Shoulder dislocate'], ["World's greatest stretch"]],
+];
+// closest movements first; empty when nothing is known about the name
+function similarTo(name) {
+  const n = normName(name); if (!n) return [];
+  const hit = SIMILAR.find(([, same]) => same.some((x) => normName(x) === n)) || SIMILAR.find(([re]) => re.test(n));
+  return hit ? [...hit[1], ...hit[2]].filter((x) => normName(x) !== n) : [];
+}
 // [exercise, sets, reps, rest in seconds]
 const PICK_WORKOUTS = [
   { g: 'legs', name: 'Leg strength', min: 50, ex: [['Back squat', 4, '6', 150], ['Romanian deadlift', 3, '8', 120], ['Walking lunge', 3, '10 each', 90], ['Hamstring curl', 3, '10', 60], ['Calf raise', 3, '12', 60]] },
@@ -3066,12 +3109,19 @@ function openPicker({ title, groups, group, rows, onRow, onOwn }) {
 }
 async function pickExercise({ title, group, current = '', own, onPick }) {
   const media = await loadMedia();
+  const similar = similarTo(current);
+  const row = (x) => {
+    const m = media.get(normName(x)); const kg = lastLoad(x);
+    const sub = [...(m ? m.primary.map((k) => T(MUSCLES[k] || k)) : []), kg ? `${T('Last time')}: ${kg} kg` : ''].filter(Boolean).join(' · ');
+    return `<button type="button" class="pick-it" data-row="${esc(x)}">${m && m.images ? `<img class="pick-ph" src="/exercises/${encodeURIComponent(m.id)}/0.webp" alt="" loading="lazy">` : '<span class="pick-ph"></span>'}<span><b>${esc(x)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</span></button>`;
+  };
   openPicker({ title, group, groups: PICK_GROUPS,
-    rows: (g) => PICK_GROUPS.find(([k]) => k === g)[2].filter((x) => normName(x) !== normName(current)).map((x) => {
-      const m = media.get(normName(x)); const kg = lastLoad(x);
-      const sub = [...(m ? m.primary.map((k) => T(MUSCLES[k] || k)) : []), kg ? `${T('Last time')}: ${kg} kg` : ''].filter(Boolean).join(' · ');
-      return `<button type="button" class="pick-it" data-row="${esc(x)}">${m && m.images ? `<img class="pick-ph" src="/exercises/${encodeURIComponent(m.id)}/0.webp" alt="" loading="lazy">` : '<span class="pick-ph"></span>'}<span><b>${esc(x)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</span></button>`;
-    }).join(''),
+    rows: (g) => {
+      const all = PICK_GROUPS.find(([k]) => k === g)[2].filter((x) => normName(x) !== normName(current));
+      if (g !== group || !similar.length) return all.map(row).join('');
+      const rest = all.filter((x) => !similar.includes(x));
+      return `<div class="pick-h">${T('Most similar')}</div>${similar.map(row).join('')}${rest.length ? `<div class="pick-h">${T('Other exercises')}</div>${rest.map(row).join('')}` : ''}`;
+    },
     onRow: (x) => onPick(x, true),
     onOwn: () => askText(own, current, (v) => onPick(v, false)) });
 }
