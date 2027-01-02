@@ -1,0 +1,28 @@
+plugins { id 'com.android.application' }
+
+// The upload key never lives in this repo. Give these four as environment variables to get a signed bundle.
+def keyFile = System.getenv('YOSH_KEYSTORE')
+
+android {
+    namespace 'app.yosh.coach'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'app.yosh.coach'
+        minSdk 21
+        targetSdk 36
+        versionCode 10
+        versionName '1.10'
+        buildConfigField 'String', 'ORIGIN', '"https://cadence-xi-one.vercel.app"'
+    }
+    buildFeatures { buildConfig true }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    signingConfigs {
+        if (keyFile) release {
+            storeFile file(keyFile)
+            storePassword System.getenv('YOSH_KEYSTORE_PASSWORD')
+            keyAlias System.getenv('YOSH_KEY_ALIAS')
+            keyPassword System.getenv('YOSH_KEY_PASSWORD')
+        }
+    }
+    buildTypes { release { minifyEnabled false; if (keyFile) signingConfig signingConfigs.release } }
+}

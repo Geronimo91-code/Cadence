@@ -1,7 +1,10 @@
+// GET /api/calendar?widget=1 — the Android widget's feed (shares this file: the Vercel plan allows 12 functions)
 // GET /api/calendar?u=<uid>&t=<calToken> — iCal feed of this week's and next week's sessions with 1-hour reminders
 import { db, weekId, weekIdOffset, mondayOf } from './_lib.js';
+import { widgetFeed } from './_widget.js';
 
 export default async function handler(req, res) {
+  if (req.query?.widget) return widgetFeed(req, res);
   const { u, t } = req.query || {};
   if (!u || !t) return res.status(400).send('Missing parameters');
   const userDoc = await db().doc(`users/${u}`).get();

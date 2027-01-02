@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_name">Bugün</string>
+    <string name="widget_desc">Bugünün antrenmanı ve sıradaki öğünün</string>
+    <string name="connect_title">Yosh\'u bağla</string>
+    <string name="connect_sub">Yosh\'u aç: Profil, Ana ekran widget\'ı, Bağla</string>
+    <string name="connected">Widget bağlandı</string>
+    <string name="loading">Yükleniyor…</string>
+    <string name="stale">Yosh\'u açmak için dokun</string>
+    <string name="refresh">Yenile</string>
+    <string name="sample_kicker">Bugün · 18:30</string>
+    <string name="sample_title">Tüm vücut</string>
+    <string name="sample_sub">45 dk</string>
+    <string name="sample_meal_kicker">Sıradaki öğün · 19:30</string>
+    <string name="sample_meal">Tavuk, pirinç ve sebze</string>
+</resources>

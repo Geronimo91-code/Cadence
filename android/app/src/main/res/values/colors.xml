@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="yosh_yellow">#FFC531</color>
+    <color name="on_yellow">#17181A</color>
+    <color name="bg">#FFFFFF</color>
+    <color name="ink">#17181A</color>
+    <color name="ink2">#4E5055</color>
+    <color name="line">#E3E3E0</color>
+</resources>
