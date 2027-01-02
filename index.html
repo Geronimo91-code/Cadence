@@ -3393,30 +3393,30 @@ function openRpeInfo() {
   registerSheet(close);
 }
 let restTimer = null;
+let restTick = null;
+// Counts to a fixed end time, not by subtracting seconds: phones pause timers while the app is in the background.
 function startRest(seconds, label) {
   stopRest();
-  let left = seconds;
+  let endAt = Date.now() + seconds * 1000;
+  let removeTimer = null;
   const el = document.createElement('div'); el.className = 'timer'; el.setAttribute('role', 'timer');
   el.innerHTML = `<span class="small">${T('Rest')}</span><b>--:--</b><button type="button" id="restPlus">+30s</button><button type="button" id="restStop">✕</button>`;
   document.body.append(el);
-  const paint = () => { el.querySelector('b').textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`; };
-  paint();
-  $('#restPlus', el).onclick = () => { left += 30; el.classList.remove('done'); paint(); };
+  const tick = () => {
+    const left = Math.ceil((endAt - Date.now()) / 1000);
+    if (left > 0) { el.querySelector('b').textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`; return; }
+    clearInterval(restTimer); restTimer = null; restTick = null;
+    el.classList.add('done'); el.querySelector('b').textContent = T('Go');
+    if (navigator.vibrate) navigator.vibrate([120, 60, 120]);
+    removeTimer = setTimeout(() => el.remove(), 6000);
+  };
+  const run = () => { clearInterval(restTimer); restTick = tick; restTimer = setInterval(tick, 250); tick(); };
+  $('#restPlus', el).onclick = () => { clearTimeout(removeTimer); endAt = Math.max(endAt, Date.now()) + 30000; el.classList.remove('done'); run(); };
   $('#restStop', el).onclick = stopRest;
-  restTimer = setInterval(() => {
-    left--;
-    if (left <= 0) {
-      clearInterval(restTimer); restTimer = null;
-      el.classList.add('done'); el.querySelector('b').textContent = T('Go');
-      if (navigator.vibrate) navigator.vibrate([120, 60, 120]);
-      setTimeout(() => el.remove(), 6000);
-      return;
-    }
-    paint();
-  }, 1000);
-  restTimer && (window.__restEl = el);
+  run();
 }
-function stopRest() { if (restTimer) { clearInterval(restTimer); restTimer = null; } document.querySelectorAll('.timer').forEach((x) => x.remove()); }
+function stopRest() { if (restTimer) { clearInterval(restTimer); restTimer = null; } restTick = null; document.querySelectorAll('.timer').forEach((x) => x.remove()); }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && restTick) restTick(); });
 async function askDay(sess) {
   const dlg = document.createElement('div'); dlg.className = 'dlg';
   const used = new Map();
