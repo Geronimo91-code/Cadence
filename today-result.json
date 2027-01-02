@@ -6,30 +6,29 @@
   "blocks": [
     "DIV:32",
     "card:104",
-    "card todaycard:87",
-    "card todaycard nextup:75",
+    "card todaycard:235",
     "card todaycard:116",
-    "card todaycard:72",
-    "card sage todaycard:106"
+    "quick:45",
+    "card todaycard:72"
   ],
   "tabsDiag": [
     {
-      "at": "2026-12-28T13:53:10.166Z",
+      "at": "2027-01-02T11:56:57.729Z",
       "step": "today",
       "errors": [],
       "console": [],
-      "failure": "\u001b[31mTimed out 5000ms waiting for \u001b[39m\u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nLocator: locator('#topTitle')\nExpected string: \u001b[32m\"Today\"\u001b[39m\nReceived string: \u001b[31m\"Monday 28 December\"\u001b[39m\nCall log:\n  \u001b[2m- expect.toHaveText with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for locator('#topTitle')\u001b[22m\n\u001b[2m  -   locator resolved to <h2 id=\"topTitle\" class=\"top-date\" data-i18n=\"Today\">Monday 28 December</h2>\u001b[22m\n\u001b[2m  -   unexpected value \"Monday 28 December\"\u001b[22m\n\u001b[2m  -   locator resolved to <h2 id=\"topTitle\" class=\"top-date\" data-i18n=\"Today\""
+      "failure": "\u001b[31mTimed out 5000ms waiting for \u001b[39m\u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nLocator: locator('#topTitle')\nExpected string: \u001b[32m\"\u001b[7mToda\u001b[27my\"\u001b[39m\nReceived string: \u001b[31m\"\u001b[7mSaturday 2 Januar\u001b[27my\"\u001b[39m\nCall log:\n  \u001b[2m- expect.toHaveText with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for locator('#topTitle')\u001b[22m\n\u001b[2m  -   locator resolved to <h2 id=\"topTitle\" class=\"top-date\" data-i18n=\"Today\">Saturday 2 January</h2>\u001b[22m\n\u001b[2m  -   unexpected value \"Saturday 2 January\"\u001b[22m\n\u001b[2m  -   locator resolved to <h2 id=\"topTitle\" class=\"top-date\""
     },
     {
-      "at": "2026-12-28T13:53:20.372Z",
+      "at": "2027-01-02T11:57:07.719Z",
       "step": "today",
       "errors": [],
       "console": [],
-      "failure": "\u001b[31mTimed out 5000ms waiting for \u001b[39m\u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nLocator: locator('#topTitle')\nExpected string: \u001b[32m\"Today\"\u001b[39m\nReceived string: \u001b[31m\"Monday 28 December\"\u001b[39m\nCall log:\n  \u001b[2m- expect.toHaveText with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for locator('#topTitle')\u001b[22m\n\u001b[2m  -   locator resolved to <h2 id=\"topTitle\" class=\"top-date\" data-i18n=\"Today\">Monday 28 December</h2>\u001b[22m\n\u001b[2m  -   unexpected value \"Monday 28 December\"\u001b[22m\n\u001b[2m  -   locator resolved to <h2 id=\"topTitle\" class=\"top-date\" data-i18n=\"Today\""
+      "failure": "\u001b[31mTimed out 5000ms waiting for \u001b[39m\u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nLocator: locator('#topTitle')\nExpected string: \u001b[32m\"\u001b[7mToda\u001b[27my\"\u001b[39m\nReceived string: \u001b[31m\"\u001b[7mSaturday 2 Januar\u001b[27my\"\u001b[39m\nCall log:\n  \u001b[2m- expect.toHaveText with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for locator('#topTitle')\u001b[22m\n\u001b[2m  -   locator resolved to <h2 id=\"topTitle\" class=\"top-date\" data-i18n=\"Today\">Saturday 2 January</h2>\u001b[22m\n\u001b[2m  -   unexpected value \"Saturday 2 January\"\u001b[22m\n\u001b[2m  -   locator resolved to <h2 id=\"topTitle\" class=\"top-date\""
     }
   ],
   "rulesStatus": {
-    "at": "2026-12-28T13:53:14.377Z",
+    "at": "2027-01-02T11:57:01.484Z",
     "rules": "unchanged",
     "codesAdded": 0,
     "error": null
