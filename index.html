@@ -4747,7 +4747,8 @@ function viewProfile(el) {
         <div class="muted small" id="reminderStatus">${T('Loading…')}</div>
         <button class="btn sm secondary" id="btnTestPush" style="margin-top:10px">${T('Send a test notification')}</button>
       </details>
-      <div class="set-row">${ico(I.cal)}<span class="set-main"><span>${T('Calendar feed')}</span><small>${T('Your sessions in Google or Apple Calendar.')}</small></span><button class="btn sm secondary" id="btnCal">${T('Get link')}</button></div>
+      ${appVersion() >= 10 ? `<div class="set-row">${ico(I.cal)}<span class="set-main"><span>${T('Home screen widget')}</span><small>${T("Today's session and next meal on your home screen.")}</small></span><button class="btn sm ghost hidden" id="btnWidgetOff">${T('Turn off')}</button><button class="btn sm secondary" id="btnWidget" disabled>${T('Connect')}</button></div>
+      ` : ''}<div class="set-row">${ico(I.cal)}<span class="set-main"><span>${T('Calendar feed')}</span><small>${T('Your sessions in Google or Apple Calendar.')}</small></span><button class="btn sm secondary" id="btnCal">${T('Get link')}</button></div>
       <div class="set-row" id="installRow">${ico(I.phone)}<span class="set-main"><span>${T('Install Yosh')}</span><small id="installHint">${T('Add it to your home screen for the full app experience.')}</small></span><button class="btn sm secondary hidden" id="btnInstall">${T('Install')}</button></div>
     </div>
 
@@ -4768,6 +4769,7 @@ function viewProfile(el) {
       <button type="button" class="set-row danger" id="btnDelete">${ico(I.trash)}<span class="set-main"><span>${T('Delete my account')}</span><small>${T('Removes your profile, plans, logs and meals permanently.')}</small></span></button>
     </div>`);
   $$('[data-edit]', el).forEach((b) => { b.onclick = () => startOnboarding(profileToOb(p)); });
+  setupWidgetRow();
   $('#btnCal').onclick = async (ev) => {
     const b = ev.currentTarget; b.disabled = true;
     try {
@@ -4799,7 +4801,7 @@ function viewProfile(el) {
     try {
       const uid = state.user.uid; const out = { exportedAt: new Date().toISOString(), user: (await db.doc('users/' + uid).get()).data() };
       for (const c of ['plans', 'logs', 'reviews', 'nutrition', 'weights', 'coachDays', 'coachInbox', 'coachMessages']) { const q = await db.collection('users/' + uid + '/' + c).get(); out[c] = q.docs.map((d) => ({ id: d.id, ...d.data() })); }
-      delete out.user?.calToken;
+      delete out.user?.calToken; delete out.user?.widgetToken;
       const blob = new Blob([JSON.stringify(out, null, 2)], { type: 'application/json' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'cadence-export-' + dateKey() + '.json'; a.click(); toast(T('Export ready'));
     } catch (e) { toast(T('Export failed.')); }
     b.disabled = false;
@@ -4837,6 +4839,31 @@ function viewProfile(el) {
     el.innerHTML = lines.map(esc).join('<br>');
   }).catch(() => { const el = $('#reminderStatus'); if (el) el.textContent = T('Could not load'); });
   $('#btnTestPush').onclick = async (ev) => { const b = ev.currentTarget; b.disabled = true; b.textContent = '…'; try { await api('/api/test-notify', {}, { timeoutMs: 25000 }); toast(T('Sent — check your notifications')); } catch (e) { toast(e.message); } b.disabled = false; b.textContent = T('Send a test notification'); };
+}
+// The Android app says which version it is when it opens the site. Version 10 is the first one with a widget.
+try { const m = /[?&]app=(\d{1,6})\b/.exec(location.search); if (m) localStorage.setItem('cadence.app', m[1]); } catch (_) { /* blocked */ }
+function appVersion() { try { return Number(localStorage.getItem('cadence.app')) || 0; } catch (_) { return 0; } }
+// The widget lives in the Android app and cannot see this sign-in, so it gets its own read-only key
+async function setupWidgetRow() {
+  const on = $('#btnWidget'), off = $('#btnWidgetOff'); if (!on) return;
+  const ref = db.doc('users/' + state.user.uid);
+  let tok = null;
+  try { tok = (await ref.get()).data()?.widgetToken || null; } catch (_) { /* offline: try again on tap */ }
+  on.disabled = false; off.classList.toggle('hidden', !tok);
+  on.onclick = async () => {
+    on.disabled = true;
+    try {
+      if (!tok) { const t = [...crypto.getRandomValues(new Uint8Array(24))].map((x) => x.toString(16).padStart(2, '0')).join(''); await ref.set({ widgetToken: t }, { merge: true }); tok = t; }
+      off.classList.remove('hidden');
+      location.href = `intent://connect?k=${state.user.uid}.${tok}#Intent;scheme=yosh-widget;package=app.yosh.coach;end`;
+    } catch (_) { toast(T('Could not save. Check your connection.')); }
+    on.disabled = false;
+  };
+  off.onclick = async () => {
+    off.disabled = true;
+    try { await ref.set({ widgetToken: null }, { merge: true }); tok = null; off.classList.add('hidden'); toast(T('The widget is off. It empties at its next update.')); } catch (_) { toast(T('Could not save. Check your connection.')); }
+    off.disabled = false;
+  };
 }
 function profileToOb(p) {
   return { ...p, goals: p.goals || (p.goal ? [p.goal] : []), doubles: p.doubles || 'no', dayPrefs: JSON.parse(JSON.stringify(p.dayPrefs || {})), hasDeadline: !!p.deadline, deadlineName: p.deadline?.name || '', deadlineDate: p.deadline?.date || '', nutritionGoal: p.nutrition ? p.nutrition.goal : 'none', diet: p.nutrition?.diet || ['No restrictions'] };

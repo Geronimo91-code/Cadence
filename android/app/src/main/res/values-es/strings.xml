@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_name">Hoy</string>
+    <string name="widget_desc">La sesión de hoy y tu próxima comida</string>
+    <string name="connect_title">Conecta Yosh</string>
+    <string name="connect_sub">Abre Yosh: Perfil, Widget de pantalla de inicio, Conectar</string>
+    <string name="connected">El widget está conectado</string>
+    <string name="loading">Cargando…</string>
+    <string name="stale">Toca para abrir Yosh</string>
+    <string name="refresh">Actualizar</string>
+    <string name="sample_kicker">Hoy · 18:30</string>
+    <string name="sample_title">Cuerpo entero</string>
+    <string name="sample_sub">45 min</string>
+    <string name="sample_meal_kicker">Próxima comida · 19:30</string>
+    <string name="sample_meal">Pollo, arroz y verduras</string>
+</resources>

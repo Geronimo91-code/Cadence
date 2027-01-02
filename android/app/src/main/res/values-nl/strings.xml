@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_name">Vandaag</string>
+    <string name="widget_desc">De training van vandaag en je volgende maaltijd</string>
+    <string name="connect_title">Koppel Yosh</string>
+    <string name="connect_sub">Open Yosh, dan Profiel, Widget op je startscherm, Koppelen</string>
+    <string name="connected">De widget is gekoppeld</string>
+    <string name="loading">Laden…</string>
+    <string name="stale">Tik om Yosh te openen</string>
+    <string name="refresh">Vernieuwen</string>
+    <string name="sample_kicker">Vandaag · 18:30</string>
+    <string name="sample_title">Hele lichaam</string>
+    <string name="sample_sub">45 min</string>
+    <string name="sample_meal_kicker">Volgende maaltijd · 19:30</string>
+    <string name="sample_meal">Kip, rijst en groenten</string>
+</resources>
