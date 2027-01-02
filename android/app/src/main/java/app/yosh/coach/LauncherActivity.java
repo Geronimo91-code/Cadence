@@ -7,6 +7,8 @@ import android.content.Intent;
 import android.content.ServiceConnection;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.net.Uri;
 import android.os.Binder;
 import android.os.Bundle;
@@ -14,6 +16,8 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.Parcel;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.util.List;
 
 /** Opens Yosh full screen in the phone's browser as a Trusted Web Activity. */
@@ -22,9 +26,11 @@ public class LauncherActivity extends Activity implements ServiceConnection {
     private static final String CT_DESCRIPTOR = "android.support.customtabs.ICustomTabsService";
     private static final int YELLOW = 0xFFFFC531;
     private static final int INK = 0xFF17181A;
-    private static final int WARMUP = 2, NEW_SESSION = 3; // ICustomTabsService transaction codes
+    private static final int WARMUP = 2, NEW_SESSION = 3, RECEIVE_FILE = 12; // ICustomTabsService transaction codes
     private static final String[] PREFERRED = {"com.android.chrome", "com.chrome.beta", "com.chrome.dev",
             "com.sec.android.app.sbrowser", "com.microsoft.emmx", "com.brave.browser", "org.mozilla.firefox"};
+
+    private static final String SPLASH_V1 = "androidx.browser.trusted.category.TrustedWebActivitySplashScreensV1";
 
     private final Binder callback = new Binder();
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -38,14 +44,15 @@ public class LauncherActivity extends Activity implements ServiceConnection {
         if (browser == null) { openPlain(); return; }
         try { bound = bindService(new Intent(CT_SERVICE).setPackage(browser), this, Context.BIND_AUTO_CREATE); }
         catch (RuntimeException e) { bound = false; }
-        if (!bound) { launch(false); return; }
-        handler.postDelayed(() -> launch(false), 3000); // the browser never answered
+        if (!bound) { launch(false, false); return; }
+        handler.postDelayed(() -> launch(false, false), 3000); // the browser never answered
     }
 
     @Override public void onServiceConnected(ComponentName name, IBinder service) {
-        boolean ok = false;
+        boolean ok = false, splash = false;
         try { call(service, WARMUP, true); ok = call(service, NEW_SESSION, false); } catch (Exception e) { /* plain custom tab */ }
-        launch(ok);
+        try { splash = ok && supportsSplash() && sendSplash(service); } catch (Exception e) { /* no splash picture */ }
+        launch(ok, splash);
     }
     @Override public void onServiceDisconnected(ComponentName name) { }
 
@@ -60,7 +67,36 @@ public class LauncherActivity extends Activity implements ServiceConnection {
         } finally { data.recycle(); reply.recycle(); }
     }
 
-    private void launch(boolean session) {
+    private boolean supportsSplash() {
+        List<ResolveInfo> l = getPackageManager().queryIntentServices(new Intent(CT_SERVICE).addCategory(SPLASH_V1).setPackage(browser), 0);
+        return l != null && !l.isEmpty();
+    }
+
+    /** Hands the browser the logo, so the yellow start screen stays until the site has drawn. */
+    private boolean sendSplash(IBinder service) throws Exception {
+        File dir = new File(getFilesDir(), "twa_splash"), file = new File(dir, "splash.png");
+        if (!dir.exists() && !dir.mkdir()) return false;
+        if (!file.exists()) {
+            Bitmap logo = BitmapFactory.decodeResource(getResources(), R.drawable.splash_logo);
+            if (logo == null) return false;
+            try (FileOutputStream out = new FileOutputStream(file)) { logo.compress(Bitmap.CompressFormat.PNG, 100, out); }
+        }
+        Uri uri = Uri.parse("content://" + getPackageName() + ".splash/splash.png");
+        grantUriPermission(browser, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        Parcel data = Parcel.obtain(), reply = Parcel.obtain();
+        try {
+            data.writeInterfaceToken(CT_DESCRIPTOR);
+            data.writeStrongBinder(callback);
+            data.writeInt(1); uri.writeToParcel(data, 0);
+            data.writeInt(1); // purpose: splash picture
+            data.writeInt(0); // no extras
+            service.transact(RECEIVE_FILE, data, reply, 0);
+            reply.readException();
+            return reply.readInt() != 0;
+        } finally { data.recycle(); reply.recycle(); }
+    }
+
+    private void launch(boolean session, boolean splash) {
         if (launched) return;
         launched = true;
         handler.removeCallbacksAndMessages(null);
@@ -74,9 +110,20 @@ public class LauncherActivity extends Activity implements ServiceConnection {
             i.putExtra("androidx.browser.customtabs.extra.NAVIGATION_BAR_COLOR", INK);
             i.putExtra("androidx.browser.customtabs.extra.SHARE_STATE", 2);
             i.putExtra("android.support.customtabs.extra.TITLE_VISIBILITY", 0);
+            if (splash) {
+                Bundle s = new Bundle();
+                s.putString("androidx.browser.trusted.KEY_SPLASH_SCREEN_VERSION", SPLASH_V1);
+                s.putInt("androidx.browser.trusted.KEY_SPLASH_SCREEN_FADE_OUT_DURATION", 300);
+                s.putInt("androidx.browser.trusted.trusted.KEY_SPLASH_SCREEN_BACKGROUND_COLOR", YELLOW);
+                s.putInt("androidx.browser.trusted.KEY_SPLASH_SCREEN_SCALE_TYPE", 5); // centre
+                i.putExtra("androidx.browser.trusted.EXTRA_SPLASH_SCREEN_PARAMS", s);
+            }
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            // DelegationService accepts notifications from this browser only
+            DelegationService.prefs(this).edit().putString("provider", session ? browser : null).apply();
             startActivity(i);
             finish();
+            overridePendingTransition(0, 0);
         } catch (RuntimeException e) { openPlain(); }
     }
 

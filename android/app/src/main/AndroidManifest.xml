@@ -3,6 +3,7 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <queries>
         <intent><action android:name="android.support.customtabs.action.CustomTabsService" /></intent>
@@ -44,7 +45,7 @@
             android:exported="true"
             android:excludeFromRecents="true"
             android:noHistory="true"
-            android:theme="@style/Launch">
+            android:theme="@style/Invisible">
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -57,6 +58,17 @@
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/today_widget" />
         </receiver>
+
+        <!-- Site notifications shown as Yosh's own, the permission question for them, and the start screen -->
+        <service android:name=".DelegationService" android:exported="true">
+            <meta-data android:name="android.support.customtabs.trusted.SMALL_ICON" android:resource="@drawable/ic_stat_yosh" />
+            <intent-filter>
+                <action android:name="android.support.customtabs.trusted.TRUSTED_WEB_ACTIVITY_SERVICE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </service>
+        <activity android:name=".PermissionActivity" android:exported="false" android:excludeFromRecents="true" android:noHistory="false" android:theme="@style/Invisible" />
+        <provider android:name=".SplashProvider" android:authorities="app.yosh.coach.splash" android:exported="false" android:grantUriPermissions="true" />
 
         <service android:name=".RefreshJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
     </application>
