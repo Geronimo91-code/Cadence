@@ -4,7 +4,7 @@ on:
     paths: ['android/**', '.github/workflows/android.yml']
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write # only to publish the build to the android-build branch
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -40,3 +40,14 @@ jobs:
             android/app/build/outputs/apk/debug/*.apk
             android/app/build/reports/lint-results-release.txt
             android/shots
+      # same idea as the test-results branch: one commit with the latest build, replaced every time
+      - name: Publish to the android-build branch
+        if: always()
+        run: |
+          out=$(mktemp -d); mkdir -p "$out/shots"
+          cp android/app/build/outputs/bundle/release/*.aab android/app/build/outputs/apk/debug/*.apk android/app/build/reports/lint-results-release.txt "$out/" || true
+          cp android/shots/* "$out/shots/" || true
+          echo "$GITHUB_SHA" > "$out/COMMIT"
+          cd "$out" && git init -q -b android-build && git add -A
+          git -c user.name=github-actions -c user.email=actions@users.noreply.github.com commit -qm "Android build of $GITHUB_SHA"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY" android-build
